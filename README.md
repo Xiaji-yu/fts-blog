@@ -12,6 +12,8 @@
 - **完整后台**：文章 CRUD、Markdown 实时预览、图片上传与图片库、密码修改
 - **站内体验**：首页统计面板、热门图纸、搜索、随机跳转、文章 TOC、阅读进度
 - **安全**：bcrypt + session + CSRF + 登录/API 限流 + DOMPurify
+- **MCP**：可选的 Streamable HTTP MCP Server，让 agent 管理文章、图片和 Obsidian 导入
+- **回收站**：删除是软删除，30 天内可恢复，后台可彻底删除
 - **零构建**：EJS 服务端渲染，`git pull` + `npm ci` + `pm2 reload` 即可上线
 - **一键部署**：`scripts/deploy.sh` 自动拉代码、装依赖、跑测试、重启、健康检查
 
@@ -234,6 +236,7 @@ cp config.example.json config.json
 | `security` | 登录/API 速率限制 |
 | `upload` | 上传目录、大小限制、允许的文件类型 |
 | `import` | Obsidian 笔记目录（默认 `经验`）、callout 图标映射 |
+| `mcp` | MCP 开关、端口、限流、审计保留天数、软删除保留天数 |
 | `features` | `nMark`、DOMPurify 等开关 |
 | `pagination` | 文章列表默认每页数量 |
 
@@ -283,7 +286,7 @@ pm2 logs <进程名> --lines 100 --nostream | grep "Admin user created"
 - ✅ Callout 语法 `> [!note]` → 引用块
 - ✅ 标签自动提取
 - ✅ 表格单元格管道符自动转义
-- ✅ 批量导入（幂等：同 slug 跳过）
+- ✅ 批量导入（同名文件视为更新：按 slug 匹配已有文章，刷新内容与 `updated_at`，保留 `created_at`、发布状态和浏览量）
 
 ## 🔌 路由 / API 端点
 
@@ -301,6 +304,8 @@ pm2 logs <进程名> --lines 100 --nostream | grep "Admin user created"
 | `/feed.xml` | RSS 2.0 订阅 |
 | `/healthz` | 健康检查（`{ ok, uptime, ts }`） |
 | `/api` | API 文档页 |
+| `/admin/mcp` | MCP 配置页（token、开关、限流、审计） |
+| `/admin/trash` | 回收站（软删除文章） |
 
 ### 公开 API
 
@@ -315,7 +320,10 @@ pm2 logs <进程名> --lines 100 --nostream | grep "Admin user created"
 - `POST /api/auth/logout` — 登出
 - `PUT /api/auth/password` — 修改密码
 - `GET /api/posts/id/:id` — 按 ID 获取文章
-- `POST /api/posts` / `PUT /api/posts/:id` / `DELETE /api/posts/:id` — 文章 CRUD
+- `GET /api/posts/deleted` — 回收站列表
+- `POST /api/posts` / `PUT /api/posts/:id` / `DELETE /api/posts/:id` — 文章 CRUD（DELETE 为软删除）
+- `POST /api/posts/:id/restore` — 从回收站恢复
+- `DELETE /api/posts/:id/purge` — 彻底删除（仅回收站中的文章）
 - `POST /api/tags` — 创建标签
 - `POST /api/upload` — 上传图片
 - `GET /api/uploads` — 图片列表
@@ -326,6 +334,126 @@ pm2 logs <进程名> --lines 100 --nostream | grep "Admin user created"
 > fetch 请求以 `X-CSRF-Token` 请求头发送（从 `<meta name="csrf-token">` 获取）。
 > 编程方式调用 API 时，令牌来自 `POST /api/auth/login` 响应中的 `csrfToken` 字段，
 > 或 `GET /api/auth/csrf`。登录接口受速率限制保护，无需 CSRF。
+
+## 🤖 MCP Server（可选）
+
+项目内置一个 **Streamable HTTP MCP Server**，让 agent 直接管理文章、标签、图片和 Obsidian 导入。
+
+- 与博客**同一个 Node 进程**，共享数据库、缓存和领域层
+- 只监听 `127.0.0.1:3100`，公网入口统一由 Nginx 的 `/mcp` 转发
+- 默认**关闭**；在后台 `/admin/mcp` 一键启用
+- 认证只使用 Bearer token；IP/域名限制交给 Nginx，应用不参与
+- 每次调用写入 `data/mcp-audit-YYYY-MM-DD.jsonl`，默认保留 90 天
+- 删除文章是**软删除**，进入回收站，30 天后自动彻底删除
+
+### 1. 在后台生成 token
+
+首次部署时 token 列表为空，**不会自动生成**。
+
+1. 登录 `/admin/mcp`
+2. 在「访问令牌」里填写名称（可留空），选择是否只读，点击「生成 Token」
+3. 立刻复制弹出的 token（形如 `ftsb_a1b2c3d4_...`），**明文只显示一次**
+4. 在同一个页面可以随时吊销单个 token 或「吊销全部 Token」
+
+没有有效 token 时，MCP 无法启用；即使被旧配置开启，所有请求也会返回 401。
+
+### 2. 启用
+
+在 `/admin/mcp` 勾选「启用 MCP」，确认端口 `3100`，保存。启动日志会出现：
+
+```text
+✓ MCP listening on http://127.0.0.1:3100/mcp
+```
+
+MCP 默认关闭，升级代码不会自动开启。
+
+### 3. Nginx
+
+```nginx
+# 同一域名下的 /mcp，精确匹配到 MCP 端口
+location = /mcp {
+    proxy_pass http://127.0.0.1:3100;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_read_timeout 3600s;
+    client_max_body_size 10m;
+}
+
+# 可选：网络层白名单，应用不再做 IP 校验
+# allow 203.0.113.7;
+# allow 198.51.100.0/24;
+# deny all;
+```
+
+> 没有 Nginx 时，只能本机访问 `http://127.0.0.1:3100/mcp`。
+> 不要用 `-p 0.0.0.0:3100:3100` 直接把 MCP 端口暴露到公网。
+
+### 4. 客户端配置
+
+OpenCode（`opencode.json`）：
+
+```jsonc
+{
+  "mcp": {
+    "servers": {
+      "ftsb": {
+        "type": "remote",
+        "url": "https://blog.example.com/mcp",
+        "oauth": false,
+        "headers": { "Authorization": "Bearer ftsb_xxxxxxxx_..." }
+      }
+    }
+  }
+}
+```
+
+Cursor（`mcp.json`）：
+
+```json
+{
+  "mcpServers": {
+    "ftsb": {
+      "url": "https://blog.example.com/mcp",
+      "headers": { "Authorization": "Bearer ftsb_xxxxxxxx_..." }
+    }
+  }
+}
+```
+
+Claude Desktop 用 `mcp-remote` 代理：
+
+```bash
+npx -y mcp-remote https://blog.example.com/mcp \
+  --header "Authorization: Bearer ftsb_xxxxxxxx_..."
+```
+
+`/admin/mcp` 会根据 `site.url` 生成可直接复制的片段。
+
+### 5. 可用工具
+
+| 工具 | 说明 |
+|---|---|
+| `list_posts` / `get_post` / `get_post_by_id` | 读取文章 |
+| `create_post` / `update_post` | 创建、更新（Markdown） |
+| `delete_post` / `restore_post` | 软删除、恢复 |
+| `list_tags` / `create_tag` | 标签 |
+| `upload_image` / `list_uploads` / `delete_upload` | 图片（base64，5 MB 上限） |
+| `stats` | 文章、草稿、回收站、浏览、字数统计 |
+| `import_obsidian` | 导入单篇 Obsidian Markdown |
+
+同时暴露 resources：`ftsblog://posts/recent`、`ftsblog://posts/{slug}`、`ftsblog://tags`、`ftsblog://stats`；prompts：`write-post`、`import-obsidian`、`seo-review`。
+
+### 6. 安全模型
+
+- token 等同于管理员权限。只读 token 会拒绝所有写工具。
+- token 只存 SHA-256 哈希；吊销后下一次请求立即生效。
+- 审计记录 token 前缀、工具、参数摘要、客户端 IP、耗时，不记录正文和完整 token。
+- 泄露处置：`/admin/mcp` 吊销 token → 查审计 → 重新生成。详见 `SECURITY.md`。
+- 公网务必启用 HTTPS；Nginx 的 `allow/deny` 是应用层之外的第二道边界。
 
 ## 🎨 设计特点
 
@@ -405,6 +533,20 @@ fts-blog/
 │   ├── auth.js                # 认证中间件
 │   ├── csrf.js                # CSRF 防护
 │   └── rateLimit.js           # 登录/API 限流
+├── services/                  # 领域层（HTTP API 与 MCP 共用）
+│   ├── posts.js               # 文章 CRUD、软删除、恢复
+│   ├── uploads.js             # 图片校验与存储
+│   ├── import.js              # Obsidian 导入
+│   └── stats.js               # 站点统计
+├── mcp/                       # MCP Server（同进程，仅监听 127.0.0.1）
+│   ├── http.js                # Streamable HTTP 传输
+│   ├── server.js              # tools / resources / prompts
+│   ├── runtime.js             # 启停、端口热更新、回滚
+│   ├── auth.js                # Bearer 认证
+│   ├── tokens.js              # token 哈希存储
+│   ├── rateLimit.js           # 每 token 令牌桶
+│   ├── audit.js               # JSONL 审计
+│   └── config.js              # data/mcp-config.json
 ├── routes/
 │   ├── api.js                 # REST API + 上传 + 图片库
 │   ├── admin.js               # 管理页面
@@ -445,6 +587,9 @@ npm test
 - `test/obsidian.test.js` — frontmatter 解析与 Obsidian 语法转换
 - `test/db.test.js` — 数据层（迁移幂等、读写、事务回滚/提交）
 - `test/api.test.js` — 端到端（登录、CSRF、文章 CRUD、RSS、搜索、限流、健康检查）
+- `test/posts-soft-delete.test.js` — 软删除、恢复、slug 复用、回收站清理
+- `test/mcp.test.js` — MCP 认证、协议、工具、resources/prompts、审计、限流
+- `test/admin-mcp.test.js` — MCP 配置页、CSRF、token 生命周期
 - `test/slug.test.js` — slug 生成与校验规则
 
 测试使用独立的临时数据库（`test/.tmp/`），不影响 `data/blog.db`。

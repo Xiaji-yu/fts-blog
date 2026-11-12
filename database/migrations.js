@@ -57,6 +57,50 @@ const migrations = [
         tx.run('ALTER TABLE posts ADD COLUMN view_count INTEGER NOT NULL DEFAULT 0');
       }
     }
+  },
+  {
+    version: 3,
+    name: 'add soft delete to posts',
+    up: (tx) => {
+      const cols = tx.exec('PRAGMA table_info(posts)');
+      const names = cols[0] ? cols[0].values.map((r) => r[1]) : [];
+      if (names.includes('deleted_at')) return;
+
+      // Rebuild the table so slug uniqueness only applies to active posts.
+      // A soft-deleted post must not reserve its slug forever.
+      tx.run(`
+        CREATE TABLE posts_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          title_en TEXT,
+          slug TEXT NOT NULL,
+          content TEXT NOT NULL,
+          excerpt TEXT,
+          cover_image TEXT,
+          published BOOLEAN DEFAULT 0,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          view_count INTEGER NOT NULL DEFAULT 0,
+          deleted_at DATETIME,
+          deleted_by TEXT
+        )
+      `);
+      tx.run(`
+        INSERT INTO posts_new
+          (id, title, title_en, slug, content, excerpt, cover_image, published,
+           created_at, updated_at, view_count)
+        SELECT id, title, title_en, slug, content, excerpt, cover_image, published,
+               created_at, updated_at, view_count
+        FROM posts
+      `);
+      tx.run('DROP TABLE posts');
+      tx.run('ALTER TABLE posts_new RENAME TO posts');
+      tx.run('CREATE UNIQUE INDEX idx_posts_slug_active ON posts(slug) WHERE deleted_at IS NULL');
+      tx.run('CREATE INDEX idx_posts_deleted_at ON posts(deleted_at)');
+      tx.run("DELETE FROM sqlite_sequence WHERE name = 'posts_new'");
+      tx.run("INSERT INTO sqlite_sequence (name, seq) SELECT 'posts', COALESCE(MAX(id), 0) FROM posts WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'posts')");
+      tx.run("UPDATE sqlite_sequence SET seq = (SELECT COALESCE(MAX(id), 0) FROM posts) WHERE name = 'posts'");
+    }
   }
 ];
 

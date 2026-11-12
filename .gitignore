@@ -8,6 +8,11 @@ data/blog.db
 data/*.db
 data/.session-secret
 
+# MCP runtime state (tokens, audit log, admin overrides)
+data/mcp-config.json
+data/mcp-tokens.json
+data/mcp-audit-*.jsonl
+
 # Uploads
 uploads/
 

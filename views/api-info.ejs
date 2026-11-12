@@ -87,7 +87,17 @@
       <tr>
         <td><strong>DELETE</strong></td>
         <td><code style="font-family: var(--font-mono); font-size: 0.85rem;">/api/posts/:id</code></td>
-        <td>删除文章</td>
+        <td>移入回收站（软删除）</td>
+      </tr>
+      <tr>
+        <td><strong>POST</strong></td>
+        <td><code style="font-family: var(--font-mono); font-size: 0.85rem;">/api/posts/:id/restore</code></td>
+        <td>从回收站恢复</td>
+      </tr>
+      <tr>
+        <td><strong>DELETE</strong></td>
+        <td><code style="font-family: var(--font-mono); font-size: 0.85rem;">/api/posts/:id/purge</code></td>
+        <td>彻底删除（仅回收站文章）</td>
       </tr>
       <tr>
         <td><strong>POST</strong></td>
@@ -96,6 +106,19 @@
       </tr>
     </tbody>
   </table>
+
+  <h2 style="font-size: 1.2rem; font-weight: 600; margin: var(--spacing-lg) 0 var(--spacing-sm);">
+    MCP Server
+  </h2>
+
+  <div class="spec-block" style="text-align: left;">
+    <p>可选的文章管理接口，默认关闭。在后台 <strong>/admin/mcp</strong> 启用并生成 Bearer token。</p>
+    <p style="margin-top: 0.5rem;">
+      端点：<code style="font-family: var(--font-mono);">/mcp</code>（Streamable HTTP，无状态）<br>
+      认证：<code style="font-family: var(--font-mono);">Authorization: Bearer &lt;token&gt;</code><br>
+      网络：仅监听 <code style="font-family: var(--font-mono);">127.0.0.1:3100</code>，公网入口由 Nginx 提供。
+    </p>
+  </div>
 
   <h2 style="font-size: 1.2rem; font-weight: 600; margin: var(--spacing-lg) 0 var(--spacing-sm);">
     <%= config.api.sections.authentication %>

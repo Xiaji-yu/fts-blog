@@ -105,9 +105,9 @@ const defaults = {
   footer: {
     beianUrl: "http://www.beian.gov.cn/",
     beianLabel: "公网安备",
-    beianNumber: "沪公网安备31011202022181号",
+    beianNumber: "",
     icpUrl: "https://beian.miit.gov.cn/",
-    icpNumber: "沪ICP备2026007186号"
+    icpNumber: ""
   },
   errors: {
     "404": {
@@ -161,6 +161,25 @@ const defaults = {
   },
   pagination: {
     defaultLimit: 10
+  },
+  mcp: {
+    // Safe defaults: the MCP endpoint is off until an admin enables it, and
+    // the listener is always bound to loopback. Nginx owns public routing.
+    enabled: false,
+    port: 3100,
+    rateLimit: {
+      windowMs: 60 * 1000,
+      max: 60,
+      burst: 10
+    },
+    audit: {
+      retentionDays: 90,
+      pageSize: 200
+    },
+    softDeleteRetentionDays: 30,
+    maxBodyBytes: 10 * 1024 * 1024,
+    maxContentBytes: 1024 * 1024,
+    maxUploadBytes: 5 * 1024 * 1024
   },
   import: {
     obsidianDir: "经验",

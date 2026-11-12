@@ -7,6 +7,10 @@ const db = require('../database/db');
 const { requireAuth, requireAuthView } = require('../middleware/auth');
 const { generateToken, csrfProtect } = require('../middleware/csrf');
 const { loginLimiter } = require('../middleware/rateLimit');
+const postsService = require('../services/posts');
+const mcpRuntime = require('../mcp/runtime');
+const mcpTokens = require('../mcp/tokens');
+const mcpAudit = require('../mcp/audit');
 
 // Decode HTML entities back to raw text
 function decodeHtmlEntities(text) {
@@ -87,21 +91,23 @@ router.post('/login', loginLimiter, async (req, res) => {
 // Everything below requires a valid CSRF token for non-safe methods.
 router.use(csrfProtect);
 
+function publicMcpUrl(req) {
+  if (config.site && config.site.url) {
+    return String(config.site.url).replace(/\/+$/, '') + '/mcp';
+  }
+  return `${req.protocol}://${req.get('host')}/mcp`;
+}
+
 // GET /admin - Dashboard
 router.get('/', requireAuthView, async (req, res) => {
   try {
-    const postsResult = await db.exec('SELECT * FROM posts ORDER BY created_at DESC');
-    const posts = postsResult.length > 0 ? postsResult[0].values.map((row) => ({
-      id: row[0],
-      title: row[1],
-      slug: row[3],
-      published: row[7],
-      created_at: row[8]
-    })) : [];
+    const posts = await postsService.listSummaries();
+    const deleted = await postsService.listDeleted({ limit: 1 });
 
     res.render('admin-dashboard', {
       title: config.admin.dashboardTitle || 'Admin Dashboard',
       posts,
+      trashCount: deleted.total,
       username: req.session.username,
       blueprint: config.features.blueprint,
       nMark: config.features.nMark,
@@ -110,6 +116,160 @@ router.get('/', requireAuthView, async (req, res) => {
   } catch (err) {
     console.error('Dashboard error:', err);
     res.status(500).send('Server error');
+  }
+});
+
+// GET /admin/mcp - MCP configuration page
+router.get('/mcp', requireAuthView, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const newToken = req.session.mcpNewToken || null;
+  delete req.session.mcpNewToken;
+  const mcpConfig = mcpRuntime.getConfig();
+  const status = mcpRuntime.getStatus();
+  const publicUrl = publicMcpUrl(req);
+  const placeholder = 'ftsb_xxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+  res.render('admin-mcp', {
+    title: 'MCP 配置 · MCP Settings',
+    status,
+    mcpConfig,
+    tokens: mcpTokens.listTokens(),
+    auditRows: mcpAudit.recent({ limit: mcpConfig.audit.pageSize, days: 7 }),
+    newToken,
+    publicUrl,
+    placeholder,
+    snippets: {
+      opencode: JSON.stringify({
+        $schema: 'https://opencode.ai/config.json',
+        mcp: {
+          servers: {
+            ftsb: {
+              type: 'remote',
+              url: publicUrl,
+              oauth: false,
+              headers: { Authorization: 'Bearer ' + (newToken ? newToken.token : placeholder) }
+            }
+          }
+        }
+      }, null, 2),
+      cursor: JSON.stringify({
+        mcpServers: {
+          ftsb: {
+            url: publicUrl,
+            headers: { Authorization: 'Bearer ' + (newToken ? newToken.token : placeholder) }
+          }
+        }
+      }, null, 2),
+      claude: `npx -y mcp-remote ${publicUrl} --header "Authorization: Bearer ${newToken ? newToken.token : placeholder}"`
+    },
+    message: req.query.ok || null,
+    error: req.query.error || null,
+    username: req.session.username,
+    blueprint: config.features.blueprint,
+    nMark: config.features.nMark,
+    noSplash: true
+  });
+});
+
+// POST /admin/mcp/settings - Toggle MCP / change port and rate limit
+router.post('/mcp/settings', requireAuthView, async (req, res) => {
+  try {
+    const enabled = req.body.enabled === 'on' || req.body.enabled === 'true';
+    if (enabled && !mcpTokens.hasActiveTokens()) {
+      throw new Error('请先在下方生成至少一个 token，再启用 MCP');
+    }
+    const port = parseInt(req.body.port, 10);
+    await mcpRuntime.update({
+      enabled,
+      port,
+      rateLimit: {
+        max: parseInt(req.body.rateMax, 10),
+        burst: parseInt(req.body.rateBurst, 10)
+      }
+    });
+    res.redirect('/admin/mcp?ok=' + encodeURIComponent('配置已保存 · Settings saved'));
+  } catch (err) {
+    res.redirect('/admin/mcp?error=' + encodeURIComponent(err.message));
+  }
+});
+
+// POST /admin/mcp/tokens - Create a token (plaintext shown once)
+router.post('/mcp/tokens', requireAuthView, (req, res) => {
+  try {
+    const fallbackName = 'client-' + new Date().toISOString().slice(0, 10);
+    const created = mcpTokens.createToken({
+      name: String(req.body.name || '').trim() || fallbackName,
+      readonly: req.body.readonly === 'on' || req.body.readonly === 'true'
+    });
+    req.session.mcpNewToken = {
+      token: created.token,
+      name: created.record.name,
+      readonly: created.record.readonly
+    };
+    res.redirect('/admin/mcp');
+  } catch (err) {
+    res.redirect('/admin/mcp?error=' + encodeURIComponent(err.message));
+  }
+});
+
+// POST /admin/mcp/tokens/revoke-all - Kill switch
+router.post('/mcp/tokens/revoke-all', requireAuthView, (req, res) => {
+  const count = mcpTokens.revokeAll();
+  res.redirect('/admin/mcp?ok=' + encodeURIComponent(`已吊销 ${count} 个 token`));
+});
+
+// POST /admin/mcp/tokens/:id/revoke
+router.post('/mcp/tokens/:id/revoke', requireAuthView, (req, res) => {
+  const revoked = mcpTokens.revokeToken(req.params.id);
+  res.redirect('/admin/mcp?ok=' + encodeURIComponent(revoked ? 'Token 已吊销' : 'Token 不存在或已吊销'));
+});
+
+// GET /admin/trash - Soft-deleted posts
+router.get('/trash', requireAuthView, async (req, res) => {
+  try {
+    const data = await postsService.listDeleted({
+      page: req.query.page,
+      limit: 50
+    });
+    res.render('admin-trash', {
+      title: '回收站 · Recycle Bin',
+      ...data,
+      username: req.session.username,
+      blueprint: config.features.blueprint,
+      nMark: config.features.nMark,
+      noSplash: true,
+      message: req.query.ok || null,
+      error: req.query.error || null
+    });
+  } catch (err) {
+    console.error('Trash error:', err);
+    res.status(500).send('Server error');
+  }
+});
+
+// POST /admin/trash/:id/restore
+router.post('/trash/:id/restore', requireAuthView, async (req, res) => {
+  try {
+    const result = await postsService.restorePost(req.params.id);
+    if (!result.ok) {
+      const message = result.reason === 'slug-conflict'
+        ? 'Slug 已被占用，无法恢复'
+        : '文章不存在';
+      return res.redirect('/admin/trash?error=' + encodeURIComponent(message));
+    }
+    res.redirect('/admin/trash?ok=' + encodeURIComponent('已恢复 · Restored'));
+  } catch (err) {
+    res.redirect('/admin/trash?error=' + encodeURIComponent(err.message));
+  }
+});
+
+// POST /admin/trash/:id/purge - Permanent delete
+router.post('/trash/:id/purge', requireAuthView, async (req, res) => {
+  try {
+    const purged = await postsService.purgePost(req.params.id);
+    res.redirect('/admin/trash?ok=' + encodeURIComponent(purged ? '已彻底删除' : '文章不存在'));
+  } catch (err) {
+    res.redirect('/admin/trash?error=' + encodeURIComponent(err.message));
   }
 });
 
@@ -128,31 +288,23 @@ router.get('/new', requireAuthView, (req, res) => {
 // GET /admin/edit/:id - Edit post
 router.get('/edit/:id', requireAuthView, async (req, res) => {
   try {
-    const result = await db.exec('SELECT * FROM posts WHERE id = ?', [req.params.id]);
-
-    if (result.length === 0 || result[0].values.length === 0) {
+    const post = await postsService.getById(req.params.id);
+    if (!post) {
       return res.status(404).send('Post not found');
     }
-
-    const row = result[0].values[0];
-    const tagsResult = await db.exec(
-      'SELECT t.name FROM tags t JOIN post_tags pt ON t.id = pt.tag_id WHERE pt.post_id = ?',
-      [row[0]]
-    );
-    const tags = tagsResult.length > 0 ? tagsResult[0].values.map((t) => t[0]) : [];
 
     res.render('admin-editor', {
       title: config.admin.editor.titleEdit || 'Edit Post',
       post: {
-        id: row[0],
-        title: row[1],
-        title_en: row[2],
-        slug: row[3],
-        content: row[4],
-        excerpt: row[5],
-        cover_image: row[6],
-        published: row[7],
-        tags: tags.join(', ')
+        id: post.id,
+        title: post.title,
+        title_en: post.title_en,
+        slug: post.slug,
+        content: post.content,
+        excerpt: post.excerpt,
+        cover_image: post.cover_image,
+        published: post.published,
+        tags: (post.tags || []).join(', ')
       },
       username: req.session.username,
       blueprint: config.features.blueprint,

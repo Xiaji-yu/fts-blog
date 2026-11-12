@@ -34,7 +34,7 @@ const samplePosts = [
 
 async function seedIfEmpty() {
   return db.transaction(async (tx) => {
-    const countResult = tx.exec('SELECT COUNT(*) AS count FROM posts');
+    const countResult = tx.exec('SELECT COUNT(*) AS count FROM posts WHERE deleted_at IS NULL');
     const count = countResult[0] ? countResult[0].values[0][0] : 0;
     if (count > 0) return { seeded: 0, skipped: true };
 

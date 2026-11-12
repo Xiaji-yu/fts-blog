@@ -1,0 +1,205 @@
+<%- include('partials/header', { title: title, noSplash: true }) %>
+
+<div class="nav">
+  <a href="/admin" class="nav-brand"><%= config.admin.navBrand %></a>
+  <div class="admin-btn-group">
+    <a href="/admin" class="btn btn-outline btn-sm">← 控制面板 · DASHBOARD</a>
+    <a href="/admin/trash" class="btn btn-outline btn-sm">🗑 回收站</a>
+    <span style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted);">
+      用户: <strong><%= username %></strong>
+    </span>
+    <form method="POST" action="/admin/logout" style="display: flex; align-items: center;">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit" class="btn btn-outline btn-sm">登出</button>
+    </form>
+  </div>
+</div>
+
+<div class="title-block" style="padding-top: 0;">
+  <h1 class="main-title">MCP 配置</h1>
+  <p class="sub-title-en">MODEL CONTEXT PROTOCOL · ADMIN SETTINGS</p>
+</div>
+
+<hr class="divider">
+
+<% if (message) { %>
+<div class="spec-block" style="border-color: var(--accent);"><p>✓ <%= message %></p></div>
+<% } %>
+<% if (error) { %>
+<div class="spec-block" style="border-color: #e74c3c;"><p style="color: #e74c3c;">✗ <%= error %></p></div>
+<% } %>
+
+<div class="spec-block">
+  <p>
+    <span class="label">状态</span>
+    <strong><%= status.running ? '运行中 · RUNNING' : '已停止 · STOPPED' %></strong>
+    · 监听 <strong><%= status.host %>:<%= status.port || mcpConfig.port %></strong>
+    · 最近 24h 调用 <strong><%= status.requests24h %></strong>
+    · 错误 <strong><%= status.errors24h %></strong>
+  </p>
+  <p style="margin-top: 0.5rem;">
+    <span class="label">公网地址</span>
+    <code style="font-family: var(--font-mono);"><%= publicUrl %></code>
+  </p>
+  <p style="margin-top: 0.5rem; color: var(--muted); font-size: 0.85rem;">
+    网络层 IP / 域名限制请在 Nginx 配置 <code>allow</code> / <code>deny</code> 或 Cloudflare Access。应用只负责 token 认证、限流与审计。
+  </p>
+</div>
+
+<% if (status.lastError) { %>
+<div class="spec-block" style="border-color: #e74c3c;">
+  <p style="color: #e74c3c;">最近一次启动失败：<%= status.lastError %></p>
+</div>
+<% } %>
+
+<% if (mcpConfig.enabled && !tokens.some(t => !t.revokedAt)) { %>
+<div class="spec-block" style="border-color: #e74c3c;">
+  <p style="color: #e74c3c;">MCP 已启用，但没有有效 token。所有请求都会被 401 拒绝，请先生成 token。</p>
+</div>
+<% } %>
+
+<h2 style="font-size: 1.1rem; margin: var(--spacing-lg) 0 var(--spacing-sm);">运行设置 · Runtime</h2>
+
+<form method="POST" action="/admin/mcp/settings" class="spec-block" style="display: grid; gap: 0.75rem; max-width: 720px;">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <label style="display: flex; gap: 0.5rem; align-items: center;">
+    <input type="checkbox" name="enabled" <%= mcpConfig.enabled ? 'checked' : '' %>>
+    启用 MCP（仅监听 127.0.0.1，公网入口由 Nginx 提供）
+  </label>
+  <label class="form-label">
+    端口 · Port
+    <input class="form-input" type="number" name="port" min="1" max="65535" value="<%= mcpConfig.port %>" required>
+  </label>
+  <label class="form-label">
+    每分钟请求数 · Requests per minute (per token)
+    <input class="form-input" type="number" name="rateMax" min="1" max="10000" value="<%= mcpConfig.rateLimit.max %>" required>
+  </label>
+  <label class="form-label">
+    突发额度 · Burst
+    <input class="form-input" type="number" name="rateBurst" min="0" max="1000" value="<%= mcpConfig.rateLimit.burst %>" required>
+  </label>
+  <div class="admin-btn-group admin-btn-group--end">
+    <button type="submit" class="btn">保存并应用 · SAVE &amp; APPLY</button>
+  </div>
+</form>
+
+<h2 style="font-size: 1.1rem; margin: var(--spacing-lg) 0 var(--spacing-sm);">访问令牌 · Tokens</h2>
+
+<p style="color: var(--muted); font-size: 0.85rem;">
+  首次部署默认为空。token 只在后台手动生成；没有有效 token 时无法启用 MCP。
+</p>
+
+<% if (newToken) { %>
+<div class="spec-block" style="border-color: var(--accent);">
+  <p><strong>新 token 只显示这一次，请立即复制保存。</strong></p>
+  <p style="margin-top: 0.5rem; word-break: break-all;">
+    <code style="font-family: var(--font-mono);"><%= newToken.token %></code>
+  </p>
+  <p style="margin-top: 0.5rem; color: var(--muted); font-size: 0.85rem;">
+    名称：<%= newToken.name %> · <%= newToken.readonly ? '只读' : '读写' %>
+  </p>
+</div>
+<% } %>
+
+<form method="POST" action="/admin/mcp/tokens" class="spec-block" style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end;">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <label class="form-label" style="flex: 1; min-width: 220px;">
+    Token 名称 · Name
+    <input class="form-input" type="text" name="name" maxlength="80" placeholder="opencode-laptop（可留空）">
+  </label>
+  <label style="display: flex; gap: 0.5rem; align-items: center; padding-bottom: 0.5rem;">
+    <input type="checkbox" name="readonly"> 只读 · Read-only
+  </label>
+  <button type="submit" class="btn">生成 Token · CREATE</button>
+</form>
+
+<% if (tokens.length === 0) { %>
+<div class="description"><p>还没有 token。先创建一个，再启用 MCP。</p></div>
+<% } else { %>
+<table class="table">
+  <thead>
+    <tr>
+      <th>前缀</th>
+      <th>名称</th>
+      <th style="width: 80px;">权限</th>
+      <th style="width: 160px;">创建时间</th>
+      <th style="width: 160px;">最后使用</th>
+      <th style="width: 90px;">状态</th>
+      <th style="width: 90px;">操作</th>
+    </tr>
+  </thead>
+  <tbody>
+    <% tokens.forEach(token => { %>
+    <tr>
+      <td><code style="font-family: var(--font-mono);"><%= token.prefix %>…</code></td>
+      <td><%= token.name %></td>
+      <td><%= token.readonly ? '只读' : '读写' %></td>
+      <td><%= new Date(token.createdAt).toLocaleString('zh-CN') %></td>
+      <td><%= token.lastUsedAt ? new Date(token.lastUsedAt).toLocaleString('zh-CN') : '—' %></td>
+      <td><%= token.revokedAt ? '已吊销' : '有效' %></td>
+      <td>
+        <% if (!token.revokedAt) { %>
+        <form method="POST" action="/admin/mcp/tokens/<%= token.id %>/revoke">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="btn btn-danger btn-sm">吊销</button>
+        </form>
+        <% } %>
+      </td>
+    </tr>
+    <% }) %>
+  </tbody>
+</table>
+
+<form method="POST" action="/admin/mcp/tokens/revoke-all" onsubmit="return confirm('确定吊销全部 token？所有 agent 将立即失去访问权限。');">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <button type="submit" class="btn btn-danger btn-sm">吊销全部 Token · REVOKE ALL</button>
+</form>
+<% } %>
+
+<h2 style="font-size: 1.1rem; margin: var(--spacing-lg) 0 var(--spacing-sm);">接入片段 · Client Snippets</h2>
+
+<p style="color: var(--muted); font-size: 0.85rem;">
+  token 为占位符时，请替换成刚创建的 token。地址来自 <code>site.url</code> 或当前后台访问地址。
+</p>
+
+<h3 style="font-size: 0.95rem; margin: var(--spacing-md) 0 0.35rem;">OpenCode</h3>
+<pre class="spec-block" style="overflow-x: auto; white-space: pre-wrap;"><code><%= snippets.opencode %></code></pre>
+
+<h3 style="font-size: 0.95rem; margin: var(--spacing-md) 0 0.35rem;">Cursor</h3>
+<pre class="spec-block" style="overflow-x: auto; white-space: pre-wrap;"><code><%= snippets.cursor %></code></pre>
+
+<h3 style="font-size: 0.95rem; margin: var(--spacing-md) 0 0.35rem;">Claude Desktop（mcp-remote）</h3>
+<pre class="spec-block" style="overflow-x: auto; white-space: pre-wrap;"><code><%= snippets.claude %></code></pre>
+
+<h2 style="font-size: 1.1rem; margin: var(--spacing-lg) 0 var(--spacing-sm);">最近审计 · Recent Audit</h2>
+
+<% if (auditRows.length === 0) { %>
+<div class="description"><p>暂无调用记录。</p></div>
+<% } else { %>
+<table class="table">
+  <thead>
+    <tr>
+      <th style="width: 160px;">时间</th>
+      <th>Token</th>
+      <th>工具</th>
+      <th>来源 IP</th>
+      <th style="width: 80px;">结果</th>
+      <th style="width: 80px;">耗时</th>
+    </tr>
+  </thead>
+  <tbody>
+    <% auditRows.forEach(row => { %>
+    <tr>
+      <td><%= new Date(row.ts).toLocaleString('zh-CN') %></td>
+      <td><%= row.tokenName || row.tokenId || '—' %></td>
+      <td><code style="font-family: var(--font-mono);"><%= row.tool || '—' %></code></td>
+      <td><%= row.ip || '—' %><%= row.viaProxy ? ' (proxy)' : '' %></td>
+      <td><%= row.status === 'error' ? '错误' : '成功' %></td>
+      <td><%= row.durationMs != null ? row.durationMs + 'ms' : '—' %></td>
+    </tr>
+    <% }) %>
+  </tbody>
+</table>
+<% } %>
+
+<%- include('partials/footer') %>

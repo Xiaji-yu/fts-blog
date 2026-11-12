@@ -5,6 +5,7 @@ const config = require('../config/loader');
 const db = require('../database/db');
 const cache = require('../lib/cache');
 const viewCounter = require('../lib/viewCounter');
+const statsService = require('../services/stats');
 
 // Absolute site base URL is computed per request (res.locals.baseUrl, set in
 // app.js) so feed links follow the host the feed was fetched from.
@@ -17,7 +18,7 @@ async function fetchPublishedPosts({ tag, limit, offset, search }) {
     FROM posts p
     LEFT JOIN post_tags pt ON p.id = pt.post_id
     LEFT JOIN tags t ON pt.tag_id = t.id
-    WHERE p.published = 1
+    WHERE p.published = 1 AND p.deleted_at IS NULL
   `;
   const params = [];
 
@@ -59,30 +60,10 @@ async function fetchPublishedPosts({ tag, limit, offset, search }) {
 
 /**
  * Aggregate "blueprint library" stats for the homepage status panel.
- * Single query, cached at the route level like the post list itself.
+ * Cached at the route level like the post list itself.
  */
 async function fetchSiteStats() {
-  const sql = `
-    SELECT
-      (SELECT COUNT(*) FROM posts p WHERE p.published = 1) AS post_count,
-      (SELECT COUNT(DISTINCT t.id) FROM tags t
-         JOIN post_tags pt ON t.id = pt.tag_id
-         JOIN posts p ON p.id = pt.post_id
-       WHERE p.published = 1) AS tag_count,
-      (SELECT COALESCE(SUM(view_count), 0) FROM posts p WHERE p.published = 1) AS view_total,
-      (SELECT COALESCE(SUM(LENGTH(content)), 0) FROM posts p WHERE p.published = 1) AS char_total,
-      (SELECT MAX(updated_at) FROM posts p WHERE p.published = 1) AS last_updated
-  `;
-  const result = await db.exec(sql);
-  if (result.length === 0) return null;
-  const row = result[0].values[0];
-  return {
-    postCount: row[0],
-    tagCount: row[1],
-    viewTotal: row[2],
-    charTotal: row[3],
-    lastUpdated: row[4] || null
-  };
+  return statsService.getSiteStats();
 }
 
 /** Most-viewed published posts, used for the "hot drawings" strip. */
@@ -90,7 +71,7 @@ async function fetchHotPosts(limit = 3) {
   const result = await db.exec(
     `SELECT id, title, view_count
      FROM posts
-     WHERE published = 1
+     WHERE published = 1 AND deleted_at IS NULL
      ORDER BY view_count DESC, created_at DESC, id DESC
      LIMIT ?`,
     [limit]
@@ -104,7 +85,7 @@ async function fetchHotPosts(limit = 3) {
 }
 
 async function countPublished({ tag, search }) {
-  let sql = 'SELECT COUNT(*) FROM posts p WHERE p.published = 1';
+  let sql = 'SELECT COUNT(*) FROM posts p WHERE p.published = 1 AND p.deleted_at IS NULL';
   const params = [];
   if (tag) {
     sql += ` AND p.id IN (SELECT pt2.post_id FROM post_tags pt2 JOIN tags t2 ON t2.id = pt2.tag_id WHERE t2.name = ?)`;
@@ -201,7 +182,7 @@ router.get('/posts', async (req, res) => {
 // GET /post/:id - Single post page
 router.get('/post/:id', async (req, res) => {
   try {
-    const result = await db.exec('SELECT * FROM posts WHERE id = ? AND published = 1', [req.params.id]);
+    const result = await db.exec('SELECT * FROM posts WHERE id = ? AND published = 1 AND deleted_at IS NULL', [req.params.id]);
 
     if (result.length === 0 || result[0].values.length === 0) {
       return res.status(404).render('404', {
@@ -227,11 +208,11 @@ router.get('/post/:id', async (req, res) => {
 
     // Previous / next navigation (older / newer by created_at, id as tiebreaker)
     const prevResult = await db.exec(
-      'SELECT id, title FROM posts WHERE published = 1 AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT 1',
+      'SELECT id, title FROM posts WHERE published = 1 AND deleted_at IS NULL AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT 1',
       [row[8], row[8], row[0]]
     );
     const nextResult = await db.exec(
-      'SELECT id, title FROM posts WHERE published = 1 AND (created_at > ? OR (created_at = ? AND id > ?)) ORDER BY created_at ASC, id ASC LIMIT 1',
+      'SELECT id, title FROM posts WHERE published = 1 AND deleted_at IS NULL AND (created_at > ? OR (created_at = ? AND id > ?)) ORDER BY created_at ASC, id ASC LIMIT 1',
       [row[8], row[8], row[0]]
     );
     const prevPost = prevResult.length > 0 ? { id: prevResult[0].values[0][0], title: prevResult[0].values[0][1] } : null;
@@ -248,6 +229,7 @@ router.get('/post/:id', async (req, res) => {
         excerpt: row[5],
         cover_image: row[6],
         created_at: row[8],
+        updated_at: row[9],
         view_count: row[10] !== undefined ? row[10] : 0,
         tags
       },
@@ -272,7 +254,7 @@ router.get('/tags', async (req, res) => {
         `SELECT t.name, COUNT(pt.post_id) as post_count
          FROM tags t
          LEFT JOIN post_tags pt ON t.id = pt.tag_id
-         LEFT JOIN posts p ON pt.post_id = p.id AND p.published = 1
+         LEFT JOIN posts p ON pt.post_id = p.id AND p.published = 1 AND p.deleted_at IS NULL
          WHERE p.id IS NOT NULL
          GROUP BY t.id
          ORDER BY post_count DESC, t.name`
@@ -360,7 +342,7 @@ router.get('/search', async (req, res) => {
 // GET /random - Jump to a random published post (fun way to rediscover content)
 router.get('/random', async (req, res) => {
   try {
-    const result = await db.exec('SELECT id FROM posts WHERE published = 1 ORDER BY RANDOM() LIMIT 1');
+    const result = await db.exec('SELECT id FROM posts WHERE published = 1 AND deleted_at IS NULL ORDER BY RANDOM() LIMIT 1');
     if (result.length === 0 || result[0].values.length === 0) {
       return res.redirect('/');
     }
