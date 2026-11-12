@@ -141,6 +141,7 @@ test('homepage shows nav, status panel, hot strip and post grid', async () => {
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.match(html, /nav-links/, 'top navigation rendered');
+  assert.match(html, /href="\/admin\/login"[^>]*>HOME</, 'top nav carries the admin login entry after RSS');
   assert.match(html, /status-panel/, 'stats panel rendered');
   assert.match(html, /hot-section/, 'hot drawings strip rendered');
   assert.match(html, /post-grid/, 'card grid rendered');
@@ -292,6 +293,71 @@ test('messy slugs are normalized before save, never rejected for characters', as
   assert.equal(delRes.status, 200);
 
   await request('POST', '/api/auth/logout', { headers: { 'X-CSRF-Token': csrfToken } });
+});
+
+test('importing a file with an existing filename updates the post in place', async () => {
+  await getCsrfFrom('/admin/login');
+  const loginRes = await request('POST', '/api/auth/login', { json: { username: ADMIN_USER, password: ADMIN_PASS } });
+  assert.equal(loginRes.status, 200);
+  const { csrfToken } = await loginRes.json();
+  const csrfHeaders = { 'X-CSRF-Token': csrfToken };
+
+  const importPost = (content) => request('POST', '/admin/import', {
+    json: { files: [{ filename: 'import-update-e2e.md', content, frontmatter: {} }] },
+    headers: csrfHeaders
+  });
+
+  // First upload creates the post.
+  const md1 = '---\ntitle: 导入更新测试\ntags: [导入测试]\n---\n\n第一版内容\n';
+  const first = await importPost(md1);
+  assert.equal(first.status, 200);
+  const firstData = await first.json();
+  assert.equal(firstData.success, true);
+  assert.equal(firstData.imported, 1, 'first upload imports');
+  assert.equal(firstData.updated, 0, 'first upload is not an update');
+
+  const detail1 = await request('GET', '/api/posts/import-update-e2e');
+  assert.equal(detail1.status, 200);
+  const d1 = await detail1.json();
+
+  // Re-upload the SAME filename with new content — must update, not skip/duplicate.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const md2 = '---\ntitle: 导入更新测试\ntags: [导入测试, 第二版]\n---\n\n第二版内容\n';
+  const second = await importPost(md2);
+  assert.equal(second.status, 200);
+  const secondData = await second.json();
+  assert.equal(secondData.imported, 0, 'same-name upload is not a new import');
+  assert.equal(secondData.updated, 1, 'same-name upload counts as an update');
+  assert.equal(secondData.details.updated[0].slug, 'import-update-e2e');
+
+  const detail2 = await request('GET', '/api/posts/import-update-e2e');
+  const d2 = await detail2.json();
+  assert.equal(d2.id, d1.id, 'post id preserved (no duplicate row)');
+  assert.equal(d2.created_at, d1.created_at, 'created_at preserved on update');
+  assert.notEqual(d2.updated_at, d1.updated_at, 'updated_at refreshed on update');
+  assert.ok(d2.content.includes('第二版内容'), 'content replaced');
+  assert.ok(d2.tags.includes('第二版'), 'new tag linked');
+
+  // No duplicate slug rows were created.
+  const db = require('../database/db');
+  const dup = await db.exec('SELECT COUNT(*) FROM posts WHERE slug = ?', ['import-update-e2e']);
+  assert.equal(dup[0].values[0][0], 1);
+
+  // Detail page shows 日期 plus 修改日期 (updated > created).
+  const page = await request('GET', '/post/' + d2.id);
+  assert.equal(page.status, 200);
+  const pageText = await page.text();
+  assert.match(pageText, /修改日期/);
+  assert.match(pageText, /日期<\/span> <strong>/);
+
+  // The page view above left a pending view increment; flush it so shutdown
+  // has nothing pending (the temp db dir is removed in after()).
+  await require('../lib/viewCounter').flush();
+
+  // Cleanup
+  const delRes = await request('DELETE', '/api/posts/' + d2.id, { headers: csrfHeaders });
+  assert.equal(delRes.status, 200);
+  await request('POST', '/api/auth/logout', { headers: csrfHeaders });
 });
 
 test('login rate limiter rejects rapid attempts', async () => {

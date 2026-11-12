@@ -185,6 +185,12 @@ html[data-theme="paper"] .theme-toggle:hover {
   color: var(--bg);
 }
 
+html[data-theme="paper"] .nav-admin a:hover {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: var(--bg);
+}
+
 html[data-theme="paper"] .form-input,
 html[data-theme="paper"] .form-textarea {
   background: var(--bg-card);

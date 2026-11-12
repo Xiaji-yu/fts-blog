@@ -54,7 +54,7 @@
 
   <div style="background: var(--bg-card); border: 1px solid var(--border); padding: var(--spacing-md); margin-bottom: var(--spacing-md); text-align: center;">
     <p style="color: var(--fg-dim); margin-bottom: var(--spacing-sm);">
-      从 <strong><%= config.import.obsidianDirLabel %></strong> 目录批量导入所有 .md 文件（跳过已导入的）
+      从 <strong><%= config.import.obsidianDirLabel %></strong> 目录批量导入所有 .md 文件（同名文件将更新已有文章）
     </p>
     <div class="admin-btn-group admin-btn-group--center">
       <button id="scanBtn" class="btn btn-outline">
@@ -337,6 +337,21 @@ function convertObsidianSyntax(content) {
   return result.join('\n');
 }
 
+function renderImportedLists(details) {
+  let html = '';
+  if (details.updated && details.updated.length > 0) {
+    html += '<div style="margin-top: 1rem;"><strong style="font-size: 0.85rem; color: var(--fg);">更新的文章:</strong><ul style="margin-top: 0.5rem; padding-left: 1.5rem; color: var(--fg-dim);">';
+    html += details.updated.map(f => `<li>♻️ ${esc(f.title)} (${esc(f.slug)})</li>`).join('');
+    html += '</ul></div>';
+  }
+  if (details.imported && details.imported.length > 0) {
+    html += '<div style="margin-top: 1rem;"><strong style="font-size: 0.85rem; color: var(--fg);">新建的文章:</strong><ul style="margin-top: 0.5rem; padding-left: 1.5rem; color: var(--fg-dim);">';
+    html += details.imported.map(f => `<li>${esc(f.title)} (${esc(f.slug)})</li>`).join('');
+    html += '</ul></div>';
+  }
+  return html;
+}
+
 // Scan & Import button
 const scanBtn = document.getElementById('scanBtn');
 if (scanBtn) {
@@ -361,16 +376,13 @@ if (scanBtn) {
         let html = `
           <p style="color: var(--fg); margin-bottom: 0.5rem;"><strong>扫描完成</strong></p>
           <p style="color: var(--fg-dim); font-size: 0.9rem;">
-            成功导入: <strong>${result.imported}</strong> 篇<br>
+            新建: <strong>${result.imported}</strong> 篇 ·
+            更新: <strong>${result.updated || 0}</strong> 篇<br>
             失败: <strong>${result.failed}</strong> 篇
           </p>
         `;
 
-        if (result.details.imported.length > 0) {
-          html += '<div style="margin-top: 1rem;"><strong style="font-size: 0.85rem; color: var(--fg);">导入的文章:</strong><ul style="margin-top: 0.5rem; padding-left: 1.5rem; color: var(--fg-dim);">';
-          html += result.details.imported.map(f => `<li>${esc(f.title)} (${esc(f.slug)})</li>`).join('');
-          html += '</ul></div>';
-        }
+        html += renderImportedLists(result.details);
 
         if (result.details.failed.length > 0) {
           html += '<div style="margin-top: 1rem;"><strong style="font-size: 0.85rem; color: var(--accent);">失败的文件:</strong><ul style="margin-top: 0.5rem; padding-left: 1.5rem; color: var(--accent);">';
@@ -431,10 +443,11 @@ importBtn.addEventListener('click', async () => {
       statusDiv.innerHTML = `
         <p style="color: var(--fg); margin-bottom: 0.5rem;"><strong>✓ 导入完成</strong></p>
         <p style="color: var(--fg-dim); font-size: 0.9rem;">
-          成功导入: <strong>${result.imported}</strong> 篇<br>
+          新建: <strong>${result.imported}</strong> 篇 ·
+          更新: <strong>${result.updated || 0}</strong> 篇<br>
           失败: <strong>${result.failed}</strong> 篇
         </p>
-        ${result.details.imported.length > 0 ? '<div style="margin-top: 1rem;"><strong style="font-size: 0.85rem; color: var(--fg);">导入的文章:</strong><ul style="margin-top: 0.5rem; padding-left: 1.5rem; color: var(--fg-dim);">' + result.details.imported.map(f => `<li>${esc(f.title)} (${esc(f.slug)})</li>`).join('') + '</ul></div>' : ''}
+        ${renderImportedLists(result.details)}
         ${result.details.failed.length > 0 ? '<div style="margin-top: 1rem;"><strong style="font-size: 0.85rem; color: var(--accent);">失败的文件:</strong><ul style="margin-top: 0.5rem; padding-left: 1.5rem; color: var(--accent);">' + result.details.failed.map(f => `<li>${esc(f.filename)}: ${esc(f.error)}</li>`).join('') + '</ul></div>' : ''}
         <a href="/admin" class="btn btn-outline btn-sm" style="margin-top: 1rem; display: inline-flex;">→ 返回管理后台</a>
       `;

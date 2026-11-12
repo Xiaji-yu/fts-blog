@@ -698,6 +698,20 @@ body::after {
   color: var(--fg);
 }
 
+/* ── Admin entry (HOME → /admin/login), styled as a small chip so the
+   backend door reads as a control, not another content link ── */
+.nav-admin a {
+  display: inline-block;
+  padding: 0.22rem 0.6rem;
+  border: 1px solid var(--border);
+  line-height: 1.5;
+  transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.nav-admin a:hover {
+  border-color: var(--border-strong);
+}
+
 /* ── Theme toggle ── */
 .nav-theme {
   display: flex;

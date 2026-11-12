@@ -83,6 +83,7 @@
       <li><a href="/tags" class="<%= (typeof currentPath !== 'undefined' && (currentPath === '/tags' || currentPath.startsWith('/tag/'))) ? 'active' : '' %>">标签 · TAGS</a></li>
       <li><a href="/search" class="<%= (typeof currentPath !== 'undefined' && currentPath === '/search') ? 'active' : '' %>">搜索 · SEARCH</a></li>
       <li><a href="/feed.xml">RSS</a></li>
+      <li class="nav-admin"><a href="/admin/login" title="管理后台 · 登录" aria-label="进入管理后台登录">HOME</a></li>
       <li class="nav-theme">
         <button id="themeToggle" class="theme-toggle" type="button" aria-label="切换主题" title="切换主题">
           <span class="theme-toggle-icon" aria-hidden="true">◐</span>

@@ -35,7 +35,13 @@
 
 <div class="spec-block">
   <p><span class="label">图号</span> <strong><%= config.site.drawingPrefix %>-<%= String(post.id).padStart(3, '0') %></strong> · 比例 1:1</p>
-  <p><span class="label">日期</span> <strong><%= new Date(post.created_at).toLocaleDateString('zh-CN') %></strong> · 阅读时间 <strong><%= readTime %> min</strong> · 浏览 <strong><%= post.view_count %></strong></p>
+  <%
+    const createdDate = new Date(post.created_at).toLocaleDateString('zh-CN');
+    const updatedMs = post.updated_at ? new Date(post.updated_at).getTime() : 0;
+    const hasRevision = updatedMs > new Date(post.created_at).getTime();
+    const updatedDate = hasRevision ? new Date(post.updated_at).toLocaleDateString('zh-CN') : '';
+  %>
+  <p><span class="label">日期</span> <strong><%= createdDate %></strong><% if (hasRevision) { %> · 修改日期 <strong><%= updatedDate %></strong><% } %> · 阅读时间 <strong><%= readTime %> min</strong> · 浏览 <strong><%= post.view_count %></strong></p>
 </div>
 
 <% if (post.cover_image) { %>
