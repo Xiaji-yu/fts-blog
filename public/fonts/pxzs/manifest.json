@@ -1,0 +1,93 @@
+{
+  "family": "屏显臻宋-瘦金风格",
+  "core": "pxzs-01.47df3fb2f2.woff2",
+  "sliceSize": 500,
+  "totalBytes": 1956372,
+  "slices": [
+    {
+      "file": "pxzs-01.47df3fb2f2.woff2",
+      "chars": 500,
+      "bytes": 75284
+    },
+    {
+      "file": "pxzs-02.cd5d560309.woff2",
+      "chars": 500,
+      "bytes": 95104
+    },
+    {
+      "file": "pxzs-03.48b7c4e406.woff2",
+      "chars": 500,
+      "bytes": 103528
+    },
+    {
+      "file": "pxzs-04.75896f9df0.woff2",
+      "chars": 500,
+      "bytes": 110936
+    },
+    {
+      "file": "pxzs-05.159473c12d.woff2",
+      "chars": 500,
+      "bytes": 114588
+    },
+    {
+      "file": "pxzs-06.79a347c48e.woff2",
+      "chars": 500,
+      "bytes": 118100
+    },
+    {
+      "file": "pxzs-07.4f5044289d.woff2",
+      "chars": 500,
+      "bytes": 121164
+    },
+    {
+      "file": "pxzs-08.f3f2ab86cc.woff2",
+      "chars": 500,
+      "bytes": 105652
+    },
+    {
+      "file": "pxzs-09.06bd64ca43.woff2",
+      "chars": 500,
+      "bytes": 119560
+    },
+    {
+      "file": "pxzs-10.d7ec1edf1f.woff2",
+      "chars": 500,
+      "bytes": 122300
+    },
+    {
+      "file": "pxzs-11.7388ab5247.woff2",
+      "chars": 500,
+      "bytes": 133204
+    },
+    {
+      "file": "pxzs-12.8e00749aa2.woff2",
+      "chars": 500,
+      "bytes": 134560
+    },
+    {
+      "file": "pxzs-13.a1adb5b9aa.woff2",
+      "chars": 500,
+      "bytes": 122856
+    },
+    {
+      "file": "pxzs-14.3040d3576d.woff2",
+      "chars": 500,
+      "bytes": 131268
+    },
+    {
+      "file": "pxzs-15.7b5a188bb1.woff2",
+      "chars": 500,
+      "bytes": 146164
+    },
+    {
+      "file": "pxzs-16.a08be50389.woff2",
+      "chars": 500,
+      "bytes": 136132
+    },
+    {
+      "file": "pxzs-17.479be0d845.woff2",
+      "chars": 233,
+      "bytes": 65972
+    }
+  ]
+}

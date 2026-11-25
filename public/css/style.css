@@ -5,14 +5,13 @@
 
 /* ── 字体：屏显臻宋（瘦金风格，OFL 开源）──────────────────────────────────
    字体文件来自 xiaji-home 项目的 font/ 目录，放在 public/fonts/ 下随项目走。
-   声明成 @font-face 后放在 --font-cn 栈的最前面：整站正文 / 标题默认用它
+   @font-face 由 scripts/build-font.py 按 unicode-range 切成多个 woff2 分片，
+   写在 public/css/fonts.css（按常用度排序）：浏览器只下载页面实际用到的片，
+   首屏通常只命中最前面几片；<head> 里 preload 最常用的两片，避免 3.2MB
+   全量字体下载期间先显示系统字体、几秒后才换成自定义字体。
+   这里只负责把字体族放进 --font-cn 栈最前面：整站正文 / 标题默认用它
    渲染，缺字形（比如它不覆盖的西文）时自动回退到后面的系统字体栈，
    不会出现「豆腐块」。等宽字体（代码 / 小标签）保持 mono 栈不变。 */
-@font-face {
-  font-family: "屏显臻宋-瘦金风格";
-  src: url("/fonts/屏显臻宋-瘦金风格.ttf") format("truetype");
-  font-display: swap;
-}
 
 /* ── CSS Variables ── */
 :root {

@@ -6,6 +6,17 @@
   <title><%= title %> — <%= config.site.shortName %></title>
   <meta name="csrf-token" content="<%= csrfToken %>">
   <meta name="theme-color" id="themeColor" content="#f5f4f1">
+  <%# 字体分片由 scripts/build-font.py 生成；preload 最常用的两片，让它们和 CSS/JS 并行下载， %>
+  <%# 而不是等 fonts.css 解析完、布局确定字符之后才开始。 %>
+  <% if (typeof fontManifest !== 'undefined' && fontManifest && fontManifest.core) { %>
+  <% var fontPreloads = (fontManifest.slices && fontManifest.slices.length)
+       ? fontManifest.slices.slice(0, 2).map(function (item) { return item.file; })
+       : [fontManifest.core]; %>
+  <% fontPreloads.forEach(function (fontFile) { %>
+  <link rel="preload" href="/fonts/pxzs/<%= fontFile %>" as="font" type="font/woff2" crossorigin="anonymous" fetchpriority="high">
+  <% }); %>
+  <% } %>
+  <link rel="stylesheet" href="/css/fonts.css?v=<%= assetV.fontsCss %>">
   <link rel="stylesheet" href="/css/style.css?v=<%= assetV.css %>">
   <link rel="stylesheet" href="/vendor/hljs/github-dark.css" id="hljsDark" disabled>
   <link rel="stylesheet" href="/vendor/hljs/github.css" id="hljsLight">

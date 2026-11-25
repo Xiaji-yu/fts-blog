@@ -445,7 +445,7 @@
           requestAnimationFrame(tick);
         } else {
           window.scrollTo(0, 0);
-          setTimeout(function () {
+          var revealSplash = function () {
             splash.classList.add('done');
             document.body.classList.remove('page-splash-active');
             document.body.classList.add('loaded');
@@ -453,7 +453,22 @@
             setTimeout(function () {
               if (splash.parentNode) splash.parentNode.removeChild(splash);
             }, 650);
-          }, 80);
+          };
+          // 字体分片已 preload。等它就绪再揭开 splash，避免正文先以系统
+          // 字体出现、几百毫秒后再跳成自定义字体；最多等 600ms，绝不
+          // 让字体拖住首屏。
+          if (document.fonts && document.fonts.ready && window.Promise) {
+            var revealed = false;
+            var revealOnce = function () {
+              if (revealed) return;
+              revealed = true;
+              setTimeout(revealSplash, 80);
+            };
+            setTimeout(revealOnce, 600);
+            document.fonts.ready.then(revealOnce, revealOnce);
+          } else {
+            setTimeout(revealSplash, 80);
+          }
         }
       }
     }

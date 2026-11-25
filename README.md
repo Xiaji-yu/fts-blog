@@ -184,6 +184,12 @@ server {
     listen 443 ssl http2;
     server_name blog.example.com;
 
+    # fonts.css 里有几十 KB 的 unicode-range，gzip 后只有几 KB。
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript application/json application/xml image/svg+xml;
+
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_http_version 1.1;
@@ -466,6 +472,10 @@ npx -y mcp-remote https://blog.example.com/mcp \
 - **技术规格块**：图号/比例等元数据标注
 - **罗盘「N」标记**：右上角固定定位
 - **双语标题**：中文 + 英文等宽字体
+- **中文宋体按需加载**：屏显臻宋（瘦金风格）按常用度切成 woff2 分片，
+  首屏只下载实际用到的分片（通常几百 KB，而不是 1.8MB 整包），
+  `<head>` 里 preload 最常用的两片，不会出现「先系统字体、
+  几秒后再变成自定义字体」
 - **卡片系统**：带技术注释的博客文章卡片（含阅读时长、浏览量）
 - **代码高亮**：服务端 marked + highlight.js；蓝图用 GitHub Dark，
   纸墨用 GitHub Light，随主题自动切换
@@ -497,12 +507,36 @@ html[data-theme="paper"] {
 3. 在 `public/js/main.js` 的 `initTheme()` 里扩展切换逻辑
    （当前是 `blueprint ↔ paper` 二选一，可改成按数组循环）
 
+### 字体
+
+`public/fonts/屏显臻宋-瘦金风格.ttf` 是 3.2MB 的全量字体。直接引用时，
+浏览器要等 HTML → CSS → 布局都完成才知道字体地址，再下载整包，配合
+`font-display: swap` 就会出现「默认字体先显示、几秒后换成自定义字体」。
+
+现在由 `scripts/build-font.py` 按字符常用度切成多个 woff2，并生成：
+
+- `public/css/fonts.css`：每个分片一个 `@font-face` + `unicode-range`
+- `public/fonts/pxzs/*.woff2`：带内容 hash 的分片文件
+- `public/fonts/pxzs/manifest.json`：`app.js` 读取后 preload 最常用的两片
+
+浏览器只下载页面实际用到的片（实测首页/文章页各命中 5 片、约 490KB，
+而整包 woff2 是 1.8MB），其余分片和缓存命中都不会产生请求。分片产物
+已提交到仓库，普通部署不需要 Python 环境。
+
+换字体或调整分片后重新生成（需要 Python 3 + `fonttools` + `brotli`）：
+
+```bash
+python3 -m pip install fonttools brotli
+python3 scripts/build-font.py          # 默认 500 字一片
+python3 scripts/build-font.py --prune  # 顺便清理旧分片
+```
+
 ## 🛠 技术栈
 
 - **后端**：Node.js + Express
 - **数据库**：SQLite (sql.js)，统一数据访问层 `database/db.js`（串行写 + 事务回滚）
 - **迁移**：顺序迁移 `database/migrations.js`（`schema_migrations` 表）
-- **前端**：HTML/CSS/JS + EJS 模板，无构建步骤
+- **前端**：HTML/CSS/JS + EJS 模板，无常规构建步骤（字体分片为预生成产物）
 - **认证**：bcrypt + express-session + CSRF + 登录限流
 - **Markdown**：marked + highlight.js + DOMPurify（XSS 净化）
 - **测试**：Node 内置 test runner（`npm test`）
@@ -553,11 +587,16 @@ fts-blog/
 │   ├── public.js              # 公开页面 + RSS + 搜索 + 标签
 │   └── import.js              # Obsidian 导入
 ├── scripts/
-│   └── deploy.sh              # 生产一键更新（pull + npm ci + 测试 + reload + 健康检查）
+│   ├── deploy.sh              # 生产一键更新（pull + npm ci + 测试 + reload + 健康检查）
+│   ├── build-font.py          # 把全量 TTF 切成按常用度排序的 woff2 分片
+│   └── font-slice-ranges.txt  # 分片用的常用度 unicode-range 数据
 ├── public/
 │   ├── css/
 │   │   ├── style.css          # 基础 + 蓝图主题（默认）
+│   │   ├── fonts.css          # 字体分片 @font-face（build-font.py 生成）
 │   │   └── theme-paper.css    # 纸墨主题（变量覆盖 + 组件适配）
+│   ├── fonts/
+│   │   └── pxzs/              # 按需加载的 woff2 分片 + manifest.json
 │   └── js/
 │       └── main.js            # 主题切换、滚动、TOC、灯箱、复制代码等
 ├── views/
