@@ -189,6 +189,42 @@ test('random redirects to a published post (or home when none)', async () => {
   assert.match(html, /hljs|title-block/, 'post page rendered');
 });
 
+test('Markdown headings expose stable IDs for in-page TOC links', async () => {
+  const db = require('../database/db');
+  const now = new Date().toISOString();
+  const content = [
+    '## 目录',
+    '',
+    '- [1. Git 快速开始](#heading-1-git-快速开始)',
+    '',
+    '## 1. Git 快速开始',
+    '',
+    '正文',
+    '',
+    '## 重复',
+    '',
+    '## 重复',
+    ''
+  ].join('\n');
+
+  await db.run(
+    `INSERT INTO posts (title, slug, content, published, created_at, updated_at)
+     VALUES (?, ?, ?, 1, ?, ?)`,
+    ['TOC 测试', 'toc-anchor-test', content, now, now]
+  );
+  cache.invalidateAll();
+
+  const inserted = await db.exec('SELECT id FROM posts WHERE slug = ?', ['toc-anchor-test']);
+  const id = inserted[0].values[0][0];
+  const res = await request('GET', '/post/' + id);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /href="#heading-1-git-(?:%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B|快速开始)"/);
+  assert.match(html, /<h2 id="heading-1-git-快速开始">/);
+  assert.match(html, /<h2 id="heading-重复">/);
+  assert.match(html, /<h2 id="heading-重复-2">/);
+});
+
 test('login then CSRF-protected post creation works end to end', async () => {
   const tokenBeforeLogin = await getCsrfFrom('/admin/login');
 

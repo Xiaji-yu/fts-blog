@@ -37,6 +37,16 @@ test('convertObsidianSyntax: wiki links map to /post/:id via slugToIdMap', () =>
   assert.equal(out, '[另一篇笔记](/post/42) 和 [别名](/post/笔记)');
 });
 
+test('convertObsidianSyntax: same-note heading links become in-page anchors', () => {
+  const out = convertObsidianSyntax('[[#1. Git 快速开始]] 和 [[#配置|别名]]');
+  assert.equal(out, '[#1. Git 快速开始](#heading-1-git-快速开始) 和 [别名](#heading-配置)');
+});
+
+test('convertObsidianSyntax: cross-note heading links keep the post and add an anchor', () => {
+  const out = convertObsidianSyntax('[[另一篇笔记#安装步骤]]', { '另一篇笔记': 42 });
+  assert.equal(out, '[另一篇笔记#安装步骤](/post/42#heading-安装步骤)');
+});
+
 test('convertObsidianSyntax: image embeds become /uploads references', () => {
   const out = convertObsidianSyntax('![[diagram.png]] 和 ![[notes.pdf]]');
   assert.match(out, /!\[diagram\.png\]\(\/uploads\/diagram\.png\)/);

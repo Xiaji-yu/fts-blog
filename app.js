@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const marked = require('marked');
 const hljs = require('highlight.js');
 const config = require('./config/loader');
+const { createHeadingIdGenerator } = require('./lib/anchors');
 const { databasePath } = require('./database/db');
 const { attachCsrf, csrfProtect } = require('./middleware/csrf');
 const apiRoutes = require('./routes/api');
@@ -43,8 +44,21 @@ function escapeHtml(value) {
 }
 
 // ---------- Markdown rendering with syntax highlighting + sanitization ----------
+let nextHeadingId = createHeadingIdGenerator();
+
+function parseMarkdown(content) {
+  // Heading IDs are deterministic within one document. Reset the duplicate
+  // counter for every render so the same heading in different posts keeps the
+  // same anchor.
+  nextHeadingId = createHeadingIdGenerator();
+  return marked.marked.parse(content);
+}
+
 marked.marked.use({
   renderer: {
+    heading(text, level, raw) {
+      return `<h${level} id="${nextHeadingId(raw)}">${text}</h${level}>`;
+    },
     code(code, infostring) {
       const langMatch = (infostring || '').match(/\S*/);
       const lang = langMatch ? langMatch[0] : '';
@@ -73,7 +87,7 @@ try {
   sanitizedMarked = {
     parse: (content) => {
       if (!content) return '';
-      return DOMPurify.sanitize(marked.marked.parse(content));
+      return DOMPurify.sanitize(parseMarkdown(content));
     }
   };
   console.log('✓ DOMPurify sanitization enabled');
@@ -84,7 +98,7 @@ try {
       if (!content) return '';
       // Never emit un-sanitized HTML: escape the generated markup so it
       // renders as inert text instead of live DOM.
-      return escapeHtml(marked.marked.parse(content));
+      return escapeHtml(parseMarkdown(content));
     }
   };
 }
