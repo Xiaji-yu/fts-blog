@@ -31,6 +31,7 @@
         if (saved === 'paper' || saved === 'blueprint') theme = saved;
       } catch (e) {}
       document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.classList.add('js');
       var color = document.getElementById('themeColor');
       if (color) color.setAttribute('content', theme === 'paper' ? '#f5f4f1' : '#0a1929');
       var light = document.getElementById('hljsLight');

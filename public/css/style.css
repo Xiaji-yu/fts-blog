@@ -996,6 +996,29 @@ body::after {
   padding: 0;
 }
 
+/* ── Mermaid diagrams ──
+   The server keeps each diagram as inert source text; the client swaps in an
+   SVG. Hide the source while the (large, lazy) bundle loads so raw syntax
+   never flashes; without JS, or if rendering fails, the source stays readable. */
+.post-body .mermaid {
+  margin: var(--spacing-md) 0;
+  text-align: center;
+  overflow-x: auto;
+}
+
+html.js .post-body .mermaid:not([data-rendered]) {
+  visibility: hidden;
+}
+
+.post-body .mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.post-body .mermaid[data-rendered="error"] {
+  visibility: visible;
+}
+
 .description strong {
   color: var(--fg);
   font-weight: 600;

@@ -479,6 +479,8 @@ npx -y mcp-remote https://blog.example.com/mcp \
 - **卡片系统**：带技术注释的博客文章卡片（含阅读时长、浏览量）
 - **代码高亮**：服务端 marked + highlight.js；蓝图用 GitHub Dark，
   纸墨用 GitHub Light，随主题自动切换
+- **Mermaid 图表**：```` ```mermaid ```` 代码块按需加载 Mermaid 客户端渲染，
+  随纸墨/蓝图主题重绘，无图表的页面不加载 3.5 MB 的包
 - **顶部导航**：全站公开页导航（首页/归档/标签/搜索/RSS），当前页高亮
 - **首页状态面板**：图纸数、标签数、总浏览、总字数、最后更新
 - **热门图纸**：按浏览量排序的 Top 3 速览条
@@ -538,7 +540,7 @@ python3 scripts/build-font.py --prune  # 顺便清理旧分片
 - **迁移**：顺序迁移 `database/migrations.js`（`schema_migrations` 表）
 - **前端**：HTML/CSS/JS + EJS 模板，无常规构建步骤（字体分片为预生成产物）
 - **认证**：bcrypt + express-session + CSRF + 登录限流
-- **Markdown**：marked + highlight.js + DOMPurify（XSS 净化）
+- **Markdown**：marked + highlight.js + DOMPurify（XSS 净化）+ Mermaid（按需加载）
 - **测试**：Node 内置 test runner（`npm test`）
 
 ## 📁 项目结构

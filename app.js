@@ -62,6 +62,11 @@ marked.marked.use({
     code(code, infostring) {
       const langMatch = (infostring || '').match(/\S*/);
       const lang = langMatch ? langMatch[0] : '';
+      // Mermaid source is kept as inert text and rendered client-side: the
+      // bundle is ~3.5 MB, so it is only fetched on pages that use it.
+      if (lang.toLowerCase() === 'mermaid') {
+        return `<div class="mermaid">${escapeHtml(code)}</div>`;
+      }
       let highlighted;
       try {
         if (lang && hljs.getLanguage(lang)) {
@@ -124,6 +129,7 @@ app.use('/icon', express.static(path.join(__dirname, 'icon')));
 app.use('/vendor/marked', express.static(path.join(__dirname, 'node_modules', 'marked')));
 app.use('/vendor/dompurify', express.static(path.join(__dirname, 'node_modules', 'dompurify', 'dist')));
 app.use('/vendor/hljs', express.static(path.join(__dirname, 'node_modules', 'highlight.js', 'styles')));
+app.use('/vendor/mermaid', express.static(path.join(__dirname, 'node_modules', 'mermaid', 'dist')));
 
 // ---------- Font manifest ----------
 // scripts/build-font.py writes the slice list. The first slices hold the most

@@ -251,7 +251,7 @@ test('login then CSRF-protected post creation works end to end', async () => {
   assert.equal(tokenOnAdmin, loginData.csrfToken);
 
   const createRes = await request('POST', '/api/posts', {
-    json: { title: '测试文章', title_en: 'Test Post', slug: 'test-post', content: '## 正文\n\n代码块:\n\n```js\nconst a = 1;\n```', excerpt: '摘要', tags: ['测试', 'Node.js'], published: true },
+    json: { title: '测试文章', title_en: 'Test Post', slug: 'test-post', content: '## 正文\n\n代码块:\n\n```js\nconst a = 1;\n```\n\n```mermaid\ngraph TD;\n  A-->B;\n```', excerpt: '摘要', tags: ['测试', 'Node.js'], published: true },
     headers: { 'X-CSRF-Token': loginData.csrfToken }
   });
   assert.equal(createRes.status, 201);
@@ -278,6 +278,9 @@ test('login then CSRF-protected post creation works end to end', async () => {
   assert.equal(postRes.status, 200);
   const postText = await postRes.text();
   assert.match(postText, /hljs/);
+  // Mermaid fences stay inert source for the client-side renderer.
+  assert.match(postText, /<div class="mermaid">/);
+  assert.match(postText, /graph TD/);
 
   // view_count incremented (flush the debounced counter first)
   const viewCounter = require('../lib/viewCounter');

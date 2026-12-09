@@ -39,6 +39,9 @@
       if (light) light.disabled = !isPaper;
       if (dark) dark.disabled = isPaper;
 
+      /* Mermaid diagrams and any other theme-aware widget listen for this. */
+      window.dispatchEvent(new CustomEvent('fts:themechange', { detail: { theme: theme } }));
+
       if (label) label.textContent = isPaper ? '蓝图' : '纸墨';
       btn.setAttribute(
         'aria-label',
@@ -811,4 +814,136 @@
       window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
     }
   });
+})();
+
+/* ── Mermaid diagrams (lazy) ──
+   ```mermaid fences are served as <div class="mermaid">source</div>. The
+   bundle is ~3.5 MB, so it is fetched only when such a block exists, and each
+   diagram is re-rendered when the paper/blueprint theme changes. */
+(function initMermaid() {
+  var nodes = Array.prototype.slice.call(document.querySelectorAll('.post-body .mermaid'));
+  if (!nodes.length) return;
+
+  var sources = nodes.map(function (el) { return el.textContent; });
+  var renderSeq = 0;
+  var rendering = false;
+  var rerenderQueued = false;
+
+  /* Resolve a CSS custom property to a concrete color: mermaid derives new
+     shades from these values, so it cannot receive `var(--x)` strings. */
+  function resolvedColor(name, fallback) {
+    var probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;left:-9999px;top:0;color:var(' + name + ')';
+    document.body.appendChild(probe);
+    var value = window.getComputedStyle(probe).color;
+    document.body.removeChild(probe);
+    return value || fallback;
+  }
+
+  function themeConfig() {
+    var paper = document.documentElement.getAttribute('data-theme') === 'paper';
+    var bg = resolvedColor('--bg', paper ? '#f5f4f1' : '#0a1929');
+    var fg = resolvedColor('--fg', paper ? '#111111' : '#e0f0ff');
+    var muted = resolvedColor('--muted', paper ? '#6f6c66' : '#5a7a9a');
+    var border = resolvedColor('--border', paper ? '#cbc9c3' : 'rgba(100, 200, 255, 0.2)');
+    var card = resolvedColor('--bg-card', paper ? '#ffffff' : 'rgba(15, 35, 60, 0.8)');
+
+    return {
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'base',
+      themeVariables: {
+        darkMode: !paper,
+        background: bg,
+        primaryColor: card,
+        primaryTextColor: fg,
+        primaryBorderColor: border,
+        secondaryColor: card,
+        secondaryTextColor: fg,
+        secondaryBorderColor: border,
+        tertiaryColor: bg,
+        tertiaryTextColor: fg,
+        tertiaryBorderColor: border,
+        mainBkg: card,
+        nodeBorder: border,
+        nodeTextColor: fg,
+        clusterBkg: bg,
+        clusterBorder: border,
+        lineColor: muted,
+        textColor: fg,
+        titleColor: fg,
+        edgeLabelBackground: bg,
+        fontFamily: window.getComputedStyle(document.body).fontFamily,
+        fontSize: '14px'
+      },
+      flowchart: { useMaxWidth: true },
+      sequence: { useMaxWidth: true },
+      gantt: { useMaxWidth: true },
+      class: { useMaxWidth: true },
+      state: { useMaxWidth: true },
+      er: { useMaxWidth: true },
+      journey: { useMaxWidth: true }
+    };
+  }
+
+  function showSource(el, source) {
+    var pre = document.createElement('pre');
+    var code = document.createElement('code');
+    code.className = 'language-mermaid';
+    code.textContent = source;
+    pre.appendChild(code);
+    el.innerHTML = '';
+    el.appendChild(pre);
+    el.setAttribute('data-rendered', 'error');
+  }
+
+  function renderOne(el, source) {
+    var id = 'mermaid-diagram-' + (++renderSeq);
+    try {
+      return window.mermaid.render(id, source).then(function (result) {
+        el.innerHTML = result.svg;
+        el.setAttribute('data-rendered', '');
+        if (typeof result.bindFunctions === 'function') result.bindFunctions(el);
+      }).catch(function () {
+        showSource(el, source);
+      });
+    } catch (err) {
+      showSource(el, source);
+      return Promise.resolve();
+    }
+  }
+
+  function renderAll() {
+    if (!window.mermaid) return;
+    if (rendering) {
+      rerenderQueued = true;
+      return;
+    }
+    rendering = true;
+    window.mermaid.initialize(themeConfig());
+    var chain = Promise.resolve();
+    nodes.forEach(function (el, i) {
+      chain = chain.then(function () { return renderOne(el, sources[i]); });
+    });
+    chain.then(function () {
+      rendering = false;
+      if (rerenderQueued) {
+        rerenderQueued = false;
+        renderAll();
+      }
+    });
+  }
+
+  function load() {
+    var script = document.createElement('script');
+    script.src = '/vendor/mermaid/mermaid.min.js';
+    script.onload = renderAll;
+    script.onerror = function () {
+      nodes.forEach(function (el, i) { showSource(el, sources[i]); });
+    };
+    document.head.appendChild(script);
+  }
+
+  window.addEventListener('fts:themechange', renderAll);
+  load();
 })();
