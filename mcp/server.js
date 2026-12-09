@@ -25,6 +25,17 @@ const WRITE_TOOLS = new Set([
   'import_obsidian'
 ]);
 
+const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  openWorldHint: false
+};
+
+function postSummary(post) {
+  const { content, ...summary } = post;
+  return summary;
+}
+
 function textResult(value) {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
   return { content: [{ type: 'text', text }] };
@@ -100,23 +111,29 @@ function buildServer(req) {
 
   // ---------- Posts ----------
   server.registerTool('list_posts', {
-    description: 'List published posts with pagination.',
+    description: 'List published post summaries with pagination. Use get_post or get_post_by_id to read Markdown content.',
     inputSchema: {
       page: z.number().int().min(1).optional().describe('Page number, default 1'),
       limit: z.number().int().min(1).max(100).optional().describe('Page size, default 10')
-    }
+    },
+    annotations: READ_ONLY_ANNOTATIONS
   }, wrapTool(req, 'list_posts', async ({ page, limit }) => {
-    return postsService.listPublished({
+    const result = await postsService.listPublished({
       page,
       limit: limit || config.pagination.defaultLimit
     });
+    return {
+      ...result,
+      posts: result.posts.map(postSummary)
+    };
   }));
 
   server.registerTool('get_post', {
     description: 'Get a published post by slug, including Markdown content and tags.',
     inputSchema: {
       slug: z.string().min(1).describe('Post slug')
-    }
+    },
+    annotations: READ_ONLY_ANNOTATIONS
   }, wrapTool(req, 'get_post', async ({ slug }) => {
     const post = await postsService.getPublishedBySlug(slug);
     if (!post) throw notFound('Post not found');
@@ -128,7 +145,8 @@ function buildServer(req) {
     inputSchema: {
       id: z.number().int().positive(),
       includeDeleted: z.boolean().optional()
-    }
+    },
+    annotations: READ_ONLY_ANNOTATIONS
   }, wrapTool(req, 'get_post_by_id', async ({ id, includeDeleted }) => {
     const post = await postsService.getById(id, { includeDeleted: Boolean(includeDeleted) });
     if (!post) throw notFound('Post not found');
@@ -219,7 +237,8 @@ function buildServer(req) {
   // ---------- Tags ----------
   server.registerTool('list_tags', {
     description: 'List tags with published-post counts.',
-    inputSchema: {}
+    inputSchema: {},
+    annotations: READ_ONLY_ANNOTATIONS
   }, wrapTool(req, 'list_tags', async () => {
     return { tags: await postsService.listTags() };
   }));
@@ -248,7 +267,8 @@ function buildServer(req) {
 
   server.registerTool('list_uploads', {
     description: 'List uploaded images.',
-    inputSchema: {}
+    inputSchema: {},
+    annotations: READ_ONLY_ANNOTATIONS
   }, wrapTool(req, 'list_uploads', async () => {
     return { uploads: uploadsService.listUploads() };
   }));
@@ -267,7 +287,8 @@ function buildServer(req) {
   // ---------- Stats / import ----------
   server.registerTool('stats', {
     description: 'Site statistics: published posts, drafts, recycle bin, tags, views, characters and last update.',
-    inputSchema: {}
+    inputSchema: {},
+    annotations: READ_ONLY_ANNOTATIONS
   }, wrapTool(req, 'stats', async () => {
     return statsService.getSiteStats();
   }));
@@ -303,7 +324,11 @@ function buildServer(req) {
     description: 'The latest 20 published posts as JSON',
     mimeType: 'application/json'
   }, async (uri) => {
-    const data = await postsService.listPublished({ page: 1, limit: 20 });
+    const result = await postsService.listPublished({ page: 1, limit: 20 });
+    const data = {
+      ...result,
+      posts: result.posts.map(postSummary)
+    };
     return {
       contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }]
     };

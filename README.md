@@ -443,7 +443,7 @@ npx -y mcp-remote https://blog.example.com/mcp \
 
 | 工具 | 说明 |
 |---|---|
-| `list_posts` / `get_post` / `get_post_by_id` | 读取文章 |
+| `list_posts` / `get_post` / `get_post_by_id` | `list_posts` 返回文章摘要；后两者读取完整文章 |
 | `create_post` / `update_post` | 创建、更新（Markdown） |
 | `delete_post` / `restore_post` | 软删除、恢复 |
 | `list_tags` / `create_tag` | 标签 |
