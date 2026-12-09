@@ -127,6 +127,23 @@ bash scripts/deploy.sh
 端口解析优先级：`PORT` 环境变量 → PM2 进程的 `env.PORT` → `config.json` 的
 `server.port` → `3000`。
 
+### 启用 nginx gzip（可选）
+
+如果 nginx 反代本服务，希望压缩 JS/CSS/JSON（mermaid 包约 3.5 MB，gzip 后约 1 MB），
+在 HTTPS server 块中加入：
+
+```nginx
+gzip on;
+gzip_vary on;
+gzip_min_length 1024;
+gzip_proxied any;
+gzip_comp_level 6;
+gzip_types text/css application/javascript text/javascript application/json application/xml image/svg+xml;
+```
+
+`gzip_proxied any;` 不能省，否则经反代的响应不会被压缩。改完执行
+`sudo nginx -t && sudo systemctl reload nginx` 生效。
+
 ### 部署故障排查
 
 **脚本提示「PM2 里没有 xxx，但端口 3000 已被占用」**
