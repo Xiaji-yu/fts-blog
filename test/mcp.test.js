@@ -99,6 +99,11 @@ test('initialize and tools/list work with a bearer token', async () => {
   for (const expected of ['list_posts', 'create_post', 'delete_post', 'restore_post', 'stats', 'import_obsidian']) {
     assert.ok(names.includes(expected), 'tool ' + expected + ' is registered');
   }
+  const byName = new Map(data.result.tools.map((tool) => [tool.name, tool]));
+  for (const name of ['list_posts', 'get_post', 'get_post_by_id', 'list_tags', 'list_uploads', 'stats']) {
+    assert.equal(byName.get(name).annotations.readOnlyHint, true, name + ' is marked read-only');
+  }
+  assert.notEqual(byName.get('create_post').annotations?.readOnlyHint, true);
 });
 
 test('create, read, update, soft delete and restore', async () => {
@@ -113,6 +118,13 @@ test('create, read, update, soft delete and restore', async () => {
   assert.equal(createdData.result.isError, undefined);
   const createdId = JSON.parse(createdData.result.content[0].text).id;
   assert.ok(createdId > 0);
+
+  const listed = await callTool('list_posts', { limit: 100 });
+  const listedBody = JSON.parse((await listed.json()).result.content[0].text);
+  const summary = listedBody.posts.find((post) => post.id === createdId);
+  assert.ok(summary, 'created post appears in list_posts');
+  assert.equal(summary.title, 'MCP 测试');
+  assert.equal(Object.hasOwn(summary, 'content'), false, 'list_posts omits Markdown content');
 
   const got = await callTool('get_post', { slug: 'mcp-test' });
   const gotData = await got.json();
@@ -158,6 +170,16 @@ test('resources and prompts are exposed', async () => {
   });
   const readData = await read.json();
   assert.match(readData.result.contents[0].text, /postCount/);
+
+  const recent = await rpc({
+    jsonrpc: '2.0',
+    id: 13,
+    method: 'resources/read',
+    params: { uri: 'ftsblog://posts/recent' }
+  });
+  const recentData = JSON.parse((await recent.json()).result.contents[0].text);
+  assert.ok(recentData.posts.length > 0);
+  assert.ok(recentData.posts.every((post) => !Object.hasOwn(post, 'content')));
 
   const prompts = await rpc({ jsonrpc: '2.0', id: 12, method: 'prompts/list', params: {} });
   const promptData = await prompts.json();
