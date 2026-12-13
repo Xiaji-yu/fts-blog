@@ -151,7 +151,9 @@ const defaults = {
     cookieSecure: null,
     cookieHttpOnly: true,
     cookieSameSite: "lax",
-    maxAgeHours: 24
+    maxAgeHours: 24,
+    maxSessions: 10000,
+    sweepIntervalMs: 5 * 60 * 1000
   },
   upload: {
     directory: "uploads",

@@ -255,7 +255,7 @@ cp config.example.json config.json
 | `server` | 端口、内外网 URL、`trustProxy`（代理跳数）、请求体大小限制 |
 | `database` | 数据库路径、保存超时 |
 | `auth` | 默认用户名、密码策略、bcrypt 轮数 |
-| `session` | 会话过期时间、cookie 安全选项（`cookieSecure` 可强制 HTTPS cookie） |
+| `session` | 会话过期时间、cookie 安全选项（`cookieSecure` 可强制 HTTPS cookie）、内存会话上限与清理间隔 |
 | `security` | 登录/API 速率限制 |
 | `upload` | 上传目录、大小限制、允许的文件类型 |
 | `import` | Obsidian 笔记目录（默认 `经验`）、callout 图标映射 |

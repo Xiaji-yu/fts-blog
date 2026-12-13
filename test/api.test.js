@@ -79,16 +79,24 @@ after(() => {
   }
 });
 
-test('healthz responds ok', async () => {
+test('healthz responds ok without creating a session', async () => {
   const res = await request('GET', '/healthz');
   assert.equal(res.status, 200);
+  assert.equal(res.headers.get('set-cookie'), null, 'health checks must not allocate sessions');
   const data = await res.json();
   assert.equal(data.ok, true);
+});
+
+test('anonymous CSRF endpoint does not create a session', async () => {
+  const res = await request('GET', '/api/auth/csrf');
+  assert.equal(res.status, 401);
+  assert.equal(res.headers.get('set-cookie'), null);
 });
 
 test('public endpoints respond', async () => {
   const home = await request('GET', '/');
   assert.equal(home.status, 200);
+  assert.equal(home.headers.get('set-cookie'), null, 'public pages must not allocate sessions');
   const html = await home.text();
   assert.match(html, /夏祭|FTS/);
 

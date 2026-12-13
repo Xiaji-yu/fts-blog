@@ -5,12 +5,21 @@ const bcrypt = require('bcrypt');
 const config = require('../config/loader');
 const db = require('../database/db');
 const { requireAuth, requireAuthView } = require('../middleware/auth');
-const { generateToken, csrfProtect } = require('../middleware/csrf');
+const { generateToken, attachCsrf, csrfProtect } = require('../middleware/csrf');
 const { loginLimiter } = require('../middleware/rateLimit');
 const postsService = require('../services/posts');
 const mcpRuntime = require('../mcp/runtime');
 const mcpTokens = require('../mcp/tokens');
 const mcpAudit = require('../mcp/audit');
+
+// Only authenticated admin pages and the login page need a CSRF token.
+// Anonymous probes of /admin/* must not allocate persistent sessions.
+router.use((req, res, next) => {
+  if ((req.session && req.session.userId) || req.path === '/login') {
+    return attachCsrf(req, res, next);
+  }
+  next();
+});
 
 // Decode HTML entities back to raw text
 function decodeHtmlEntities(text) {

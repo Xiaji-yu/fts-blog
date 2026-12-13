@@ -76,8 +76,10 @@ router.post('/auth/login', loginLimiter, async (req, res) => {
   }
 });
 
-// GET /api/auth/csrf - Obtain a CSRF token for the current session
-router.get('/auth/csrf', (req, res) => {
+// GET /api/auth/csrf - Obtain a CSRF token for the authenticated session.
+// Login already returns a token, so anonymous callers do not need to create
+// (and retain) a session just to fetch one.
+router.get('/auth/csrf', requireAuth, (req, res) => {
   res.json({ csrfToken: generateToken(req) });
 });
 

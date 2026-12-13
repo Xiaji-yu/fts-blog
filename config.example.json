@@ -67,7 +67,9 @@
     "maxFileSizeMB": 5
   },
   "session": {
-    "maxAgeHours": 24
+    "maxAgeHours": 24,
+    "maxSessions": 10000,
+    "sweepIntervalMs": 300000
   },
   "pagination": {
     "defaultLimit": 10

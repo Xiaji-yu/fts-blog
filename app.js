@@ -15,7 +15,7 @@ const hljs = require('highlight.js');
 const config = require('./config/loader');
 const { createHeadingIdGenerator } = require('./lib/anchors');
 const { databasePath } = require('./database/db');
-const { attachCsrf, csrfProtect } = require('./middleware/csrf');
+const { BoundedMemoryStore } = require('./lib/sessionStore');
 const apiRoutes = require('./routes/api');
 const adminRoutes = require('./routes/admin');
 const publicRoutes = require('./routes/public');
@@ -87,11 +87,27 @@ let sanitizedMarked;
 try {
   const createDOMPurify = require('dompurify');
   const { JSDOM } = require('jsdom');
-  const window = new JSDOM('').window;
-  const DOMPurify = createDOMPurify(window);
+  let window;
+  let DOMPurify;
+  let sanitizeCount = 0;
+  const SANITIZER_MAX_USES = 50;
+
+  function resetSanitizer() {
+    if (window) window.close();
+    window = new JSDOM('').window;
+    DOMPurify = createDOMPurify(window);
+    sanitizeCount = 0;
+  }
+
+  resetSanitizer();
   sanitizedMarked = {
     parse: (content) => {
       if (!content) return '';
+      // jsdom tracks every parsed element with an id/name on the shared Window.
+      // DOMParser documents never detach those elements, so a long-lived shared
+      // window retains them all. Rebuild periodically to keep that tracker bounded.
+      if (sanitizeCount >= SANITIZER_MAX_USES) resetSanitizer();
+      sanitizeCount += 1;
       return DOMPurify.sanitize(parseMarkdown(content));
     }
   };
@@ -205,7 +221,13 @@ if (process.env.NODE_ENV === 'production' && config.session.cookieSecure !== tru
   console.warn('⚠ [security] NODE_ENV=production but session.cookieSecure is not true — session cookie is sent without the Secure flag over HTTP. Set session.cookieSecure=true in config.json (or run behind HTTPS).');
 }
 
+const sessionStore = new BoundedMemoryStore({
+  maxSessions: config.session.maxSessions,
+  sweepIntervalMs: config.session.sweepIntervalMs
+});
+
 app.use(session({
+  store: sessionStore,
   secret: sessionSecret,
   resave: config.session.resave ?? false,
   saveUninitialized: config.session.saveUninitialized ?? false,
@@ -217,8 +239,13 @@ app.use(session({
   }
 }));
 
-// Expose a per-session CSRF token to every template.
-app.use(attachCsrf);
+// Public pages must not create a session just to render a CSRF meta tag.
+// Routes that need a token opt in explicitly; templates still receive a
+// defined value so EJS does not throw on anonymous pages.
+app.use((req, res, next) => {
+  res.locals.csrfToken = '';
+  next();
+});
 
 // Expose the current request path to templates (used for nav active states).
 app.use((req, res, next) => {

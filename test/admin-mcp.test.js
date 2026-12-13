@@ -72,6 +72,7 @@ test('MCP page requires login and CSRF', async () => {
   const anonymous = await request('GET', '/admin/mcp');
   assert.equal(anonymous.status, 302);
   assert.equal(anonymous.headers.get('location'), '/admin/login');
+  assert.equal(anonymous.headers.get('set-cookie'), null, 'anonymous admin probes must not allocate sessions');
 
   const loginPage = await request('GET', '/admin/login');
   const loginHtml = await loginPage.text();
