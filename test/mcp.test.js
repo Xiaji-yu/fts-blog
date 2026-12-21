@@ -146,6 +146,34 @@ test('create, read, update, soft delete and restore', async () => {
   assert.equal((await afterRestore.json()).result.isError, undefined);
 });
 
+test('MCP posts support note categories and category filtering', async () => {
+  const created = await callTool('create_post', {
+    title: 'MCP 杂谈',
+    slug: 'mcp-note-category',
+    content: '# Note\n\nBody',
+    category: 'note',
+    published: true
+  });
+  const createdData = await created.json();
+  assert.equal(createdData.result.isError, undefined);
+  const id = JSON.parse(createdData.result.content[0].text).id;
+
+  const listed = await callTool('list_posts', { category: 'note', limit: 100 });
+  const listedBody = JSON.parse((await listed.json()).result.content[0].text);
+  assert.ok(listedBody.posts.some((post) => post.id === id));
+
+  const invalid = await callTool('list_posts', { category: 'invalid' });
+  assert.equal((await invalid.json()).result.isError, true);
+
+  const updated = await callTool('update_post', { id, category: 'article' });
+  assert.equal((await updated.json()).result.isError, undefined);
+  const detail = await callTool('get_post_by_id', { id });
+  assert.match((await detail.json()).result.content[0].text, /"category": "article"/);
+
+  const deleted = await callTool('delete_post', { id });
+  assert.equal((await deleted.json()).result.isError, undefined);
+});
+
 test('read-only tokens cannot write', async () => {
   const res = await callTool('create_post', {
     title: 'Nope',

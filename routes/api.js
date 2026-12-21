@@ -167,7 +167,8 @@ router.get('/posts', async (req, res) => {
   try {
     const data = await postsService.listPublished({
       page: req.query.page,
-      limit: req.query.limit || config.pagination.defaultLimit
+      limit: req.query.limit || config.pagination.defaultLimit,
+      category: req.query.category
     });
     res.json(data);
   } catch (err) {

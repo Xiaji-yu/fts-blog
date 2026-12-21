@@ -287,6 +287,7 @@ router.get('/new', requireAuthView, (req, res) => {
   res.render('admin-editor', {
     title: config.admin.editor.titleNew || 'New Post',
     post: null,
+    category: req.query.category === 'note' ? 'note' : 'article',
     username: req.session.username,
     blueprint: config.features.blueprint,
     nMark: config.features.nMark,
@@ -313,6 +314,7 @@ router.get('/edit/:id', requireAuthView, async (req, res) => {
         excerpt: post.excerpt,
         cover_image: post.cover_image,
         published: post.published,
+        category: post.category,
         tags: (post.tags || []).join(', ')
       },
       username: req.session.username,
@@ -348,6 +350,7 @@ router.post('/preview', requireAuth, (req, res) => {
       content: decodeHtmlEntities(body.content) || '',
       excerpt: body.excerpt || '',
       tags: tagList,
+      category: body.category,
       published,
       created_at: new Date().toISOString()
     },

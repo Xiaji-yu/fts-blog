@@ -3,6 +3,7 @@
  * Site-wide aggregates, shared by the homepage and the MCP `stats` tool.
  */
 const db = require('../database/db');
+const { CATEGORY_NOTE } = require('../lib/categories');
 
 async function getSiteStats() {
   const result = await db.exec(`
@@ -16,6 +17,7 @@ async function getSiteStats() {
        WHERE p.published = 1 AND p.deleted_at IS NULL) AS tag_count,
       (SELECT COALESCE(SUM(view_count), 0) FROM posts p WHERE p.published = 1 AND p.deleted_at IS NULL) AS view_total,
       (SELECT COALESCE(SUM(LENGTH(content)), 0) FROM posts p WHERE p.published = 1 AND p.deleted_at IS NULL) AS char_total,
+      (SELECT COUNT(*) FROM posts p WHERE p.published = 1 AND p.deleted_at IS NULL AND p.category = '${CATEGORY_NOTE}') AS note_count,
       (SELECT MAX(updated_at) FROM posts p WHERE p.published = 1 AND p.deleted_at IS NULL) AS last_updated
   `);
   if (result.length === 0 || result[0].values.length === 0) return null;
@@ -27,7 +29,8 @@ async function getSiteStats() {
     tagCount: row[3],
     viewTotal: row[4],
     charTotal: row[5],
-    lastUpdated: row[6] || null
+    noteCount: row[6] || 0,
+    lastUpdated: row[7] || null
   };
 }
 

@@ -189,6 +189,41 @@ test('/posts archive shows all published posts as a drum list', async () => {
   assert.ok(itemCount >= 3, 'multiple drum items rendered, got ' + itemCount);
 });
 
+test('notes page and homepage only expose published casual notes', async () => {
+  const db = require('../database/db');
+  const now = new Date().toISOString();
+  await db.run(
+    `INSERT INTO posts (title, slug, content, excerpt, category, published, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'note', 1, ?, ?)`,
+    ['公开杂谈', 'public-note-category', '杂谈正文', '一条公开杂谈', now, now]
+  );
+  await db.run(
+    `INSERT INTO posts (title, slug, content, category, published, created_at, updated_at)
+     VALUES (?, ?, ?, 'note', 0, ?, ?)`,
+    ['草稿杂谈', 'draft-note-category', '不可见', now, now]
+  );
+  cache.invalidateAll();
+
+  const notesRes = await request('GET', '/notes');
+  assert.equal(notesRes.status, 200);
+  const notesHtml = await notesRes.text();
+  assert.match(notesHtml, /公开杂谈/);
+  assert.doesNotMatch(notesHtml, /草稿杂谈/);
+
+  const home = await request('GET', '/');
+  const homeHtml = await home.text();
+  assert.match(homeHtml, /最近杂谈/);
+  assert.match(homeHtml, /公开杂谈/);
+  assert.doesNotMatch(homeHtml, /草稿杂谈/);
+
+  const feed = await request('GET', '/feed.xml');
+  const feedText = await feed.text();
+  assert.match(feedText, /<category>杂谈<\/category>/);
+
+  await db.run('DELETE FROM posts WHERE slug IN (?, ?)', ['public-note-category', 'draft-note-category']);
+  cache.invalidateAll();
+});
+
 test('random redirects to a published post (or home when none)', async () => {
   const res = await request('GET', '/random');
   assert.equal(res.status, 200); // 302 followed to the target post

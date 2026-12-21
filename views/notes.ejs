@@ -1,0 +1,68 @@
+<%- include('partials/header', { title: title, wide: true, noSplash: true, splashBrand: '杂谈档案', splashSub: 'CASUAL NOTES', splashTagline: '共 ' + postCount + ' 条记录 · TOTAL NOTES' }) %>
+
+<div class="homepage-content notes-page">
+  <div class="title-block">
+    <h1 class="main-title">杂谈</h1>
+    <h2 class="sub-title">CASUAL NOTES</h2>
+    <p class="sub-title-en typewriter" id="typewriterLine" data-text="共 <%= postCount %> 条记录 · TOTAL NOTES">共 <%= postCount %> 条记录 · TOTAL NOTES</p>
+  </div>
+
+  <hr class="divider">
+
+  <div class="spec-block">
+    <p><span class="label">图号</span> <strong><%= config.blueprint.prefix %>-NOTES</strong> · <span class="label">类型</span> <strong>随手记录 · SHORT FORMS</strong> · <span class="label">记录</span> <strong><%= postCount %> ROWS</strong></p>
+  </div>
+
+  <p class="description">这里记录技术文章之外的随想、近期动态、工具推荐和观察。不必严整，也不追求结论。</p>
+
+  <% if (notes.length === 0) { %>
+  <div class="description">
+    <p>暂无杂谈。前往 <a href="/admin/new?category=note">新建第一篇杂谈</a>。</p>
+  </div>
+  <% } else { %>
+  <div class="post-grid notes-grid">
+    <% notes.forEach((note, index) => { %>
+    <article class="card" data-reveal style="--reveal-delay: <%= Math.min(index, 6) * 70 %>ms">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title"><a href="/post/<%= note.id %>" style="color: inherit; text-decoration: none;"><%= note.title %></a></h3>
+          <% if (note.title_en) { %>
+          <div class="card-title-en"><%= note.title_en %></div>
+          <% } %>
+        </div>
+        <div class="card-meta">
+          <div><%= new Date(note.created_at).toLocaleDateString('zh-CN') %></div>
+          <div class="card-stats">⏱ <%= note.read_time %> MIN · <%= new Intl.NumberFormat('en-US').format(note.view_count) %> VIEWS</div>
+        </div>
+      </div>
+      <% if (note.excerpt) { %>
+      <p class="card-excerpt"><%= note.excerpt %></p>
+      <% } %>
+      <div class="card-footer">
+        <% if (note.tags && note.tags.length > 0) { %>
+        <div class="card-tags">
+          <% note.tags.slice(0, 3).forEach(tag => { %>
+          <a href="/tag/<%= encodeURIComponent(tag) %>" class="tag">#<%= tag %></a>
+          <% }) %>
+        </div>
+        <% } %>
+        <a href="/post/<%= note.id %>" class="card-link">READ →</a>
+      </div>
+    </article>
+    <% }) %>
+  </div>
+  <% } %>
+
+  <hr class="divider">
+
+  <div class="text-center mt-md">
+    <div style="display: flex; justify-content: center; align-items: center; gap: var(--spacing-sm); flex-wrap: wrap;">
+      <a href="/" class="card-link" style="display: inline-flex; border: 1px solid var(--border); padding: 0.5rem 1.2rem;"><%= config.post.backToIndex %></a>
+      <a href="/random?type=note" class="card-link" style="display: inline-flex; border: 1px solid var(--border); padding: 0.5rem 1.2rem;">随机一篇 · RANDOM NOTE ⟳</a>
+    </div>
+  </div>
+
+  <div class="compass-marker compass-s" aria-hidden="true">S</div>
+</div>
+
+<%- include('partials/footer') %>

@@ -30,7 +30,7 @@
 
 <div class="spec-block">
   <p><span class="label">图号</span> <strong><%= config.site.drawingPrefix %>-PREVIEW</strong> · 比例 1:1</p>
-  <p><span class="label">状态</span> <strong><%= post.published ? 'PUBLISHED' : 'DRAFT' %></strong></p>
+  <p><span class="label">状态</span> <strong><%= post.published ? 'PUBLISHED' : 'DRAFT' %></strong> · <span class="label">分类</span> <strong><%= post.category === 'note' ? '杂谈 · NOTES' : '技术文章 · TECH' %></strong></p>
   <% if (post.excerpt) { %>
   <p><span class="label">摘要</span> <strong><%= post.excerpt %></strong></p>
   <% } %>

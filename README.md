@@ -308,6 +308,7 @@ pm2 logs <进程名> --lines 100 --nostream | grep "Admin user created"
 - ✅ 图片嵌入 `![[image.png]]` → `/uploads/...`
 - ✅ Callout 语法 `> [!note]` → 引用块
 - ✅ 标签自动提取
+- ✅ frontmatter `category: note` 可将导入内容归入杂谈（缺省为技术文章）
 - ✅ 表格单元格管道符自动转义
 - ✅ 批量导入（同名文件视为更新：按 slug 匹配已有文章，刷新内容与 `updated_at`，保留 `created_at`、发布状态和浏览量）
 
@@ -318,9 +319,10 @@ pm2 logs <进程名> --lines 100 --nostream | grep "Admin user created"
 | 路径 | 说明 |
 |---|---|
 | `/` | 首页（分页 + 状态面板 + 热门图纸 + 站内搜索） |
-| `/posts` | 全部文章归档（鼓轮列表） |
+| `/posts` | 全部文章归档（鼓轮列表，可用 `?category=article|note` 筛选） |
+| `/notes` | 杂谈列表（卡片视图） |
 | `/post/:id` | 文章页（阅读时长、浏览量、TOC、上一篇/下一篇） |
-| `/random` | 随机跳转到一篇已发布文章 |
+| `/random` | 随机跳转到一篇已发布文章（`?type=note` 只随机杂谈） |
 | `/tags` | 标签索引 |
 | `/tag/:name` | 标签归档 |
 | `/search?q=` | 站内搜索 |
@@ -332,7 +334,7 @@ pm2 logs <进程名> --lines 100 --nostream | grep "Admin user created"
 
 ### 公开 API
 
-- `GET /api/posts` — 已发布文章列表（分页）
+- `GET /api/posts` — 已发布文章列表（分页，可选 `?category=article|note`）
 - `GET /api/posts/:slug` — 按 slug 获取文章
 - `GET /api/tags` — 所有标签（含文章数）
 - `GET /api/auth/csrf` — 获取当前会话的 CSRF Token
@@ -460,8 +462,8 @@ npx -y mcp-remote https://blog.example.com/mcp \
 
 | 工具 | 说明 |
 |---|---|
-| `list_posts` / `get_post` / `get_post_by_id` | `list_posts` 返回文章摘要；后两者读取完整文章 |
-| `create_post` / `update_post` | 创建、更新（Markdown） |
+| `list_posts` / `get_post` / `get_post_by_id` | `list_posts` 返回文章摘要（可按 `category` 筛选）；后两者读取完整文章 |
+| `create_post` / `update_post` | 创建、更新（Markdown，支持 `category`） |
 | `delete_post` / `restore_post` | 软删除、恢复 |
 | `list_tags` / `create_tag` | 标签 |
 | `upload_image` / `list_uploads` / `delete_upload` | 图片（base64，5 MB 上限） |
@@ -498,9 +500,10 @@ npx -y mcp-remote https://blog.example.com/mcp \
   纸墨用 GitHub Light，随主题自动切换
 - **Mermaid 图表**：```` ```mermaid ```` 代码块按需加载 Mermaid 客户端渲染，
   随纸墨/蓝图主题重绘，无图表的页面不加载 3.5 MB 的包
-- **顶部导航**：全站公开页导航（首页/归档/标签/搜索/RSS），当前页高亮
-- **首页状态面板**：图纸数、标签数、总浏览、总字数、最后更新
+- **顶部导航**：全站公开页导航（首页/归档/杂谈/标签/搜索/RSS），当前页高亮
+- **首页状态面板**：技术文章数、标签数、总浏览、总字数、最后更新
 - **热门图纸**：按浏览量排序的 Top 3 速览条
+- **杂谈模块**：文章表内的单值分类 `category`（`article` 技术文章 / `note` 杂谈）。旧文章自动归入技术文章；后台、API、MCP 和 Obsidian frontmatter 均可指定分类
 - **首页搜索 + 随机图纸**：快速检索与随机发现（`/random`）
 - **阅读进度条 + 回到顶部**：全局滚动辅助（尊重 `prefers-reduced-motion`）
 - **趣味细节**：首页标语打字机效果、蓝图扫描线扫过标题区

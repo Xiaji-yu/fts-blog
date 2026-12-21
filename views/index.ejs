@@ -28,7 +28,7 @@
 <% if (stats) { %>
 <div class="status-panel" aria-label="图纸库统计">
   <div class="status-item">
-    <span class="status-label">图纸 · SHEETS</span>
+    <span class="status-label">文章 · ARTICLES</span>
     <span class="status-value" data-countup="<%= stats.postCount %>"><%= stats.postCount %></span>
   </div>
   <div class="status-item">
@@ -71,10 +71,27 @@
   <%= config.site.descriptionLong %>
 </div>
 
+<% if (typeof latestNotes !== 'undefined' && latestNotes.length > 0) { %>
+<section class="hot-section" aria-label="最近杂谈">
+  <div class="section-heading"><span class="label">最近杂谈</span> RECENT NOTES · <a href="/notes" style="color: inherit; text-decoration: underline;">全部 →</a></div>
+  <div class="hot-strip">
+    <% latestNotes.forEach((note, index) => { %>
+    <a href="/post/<%= note.id %>" class="hot-item">
+      <span class="hot-rank"><%= String(index + 1).padStart(2, '0') %></span>
+      <span class="hot-body">
+        <span class="hot-title"><%= note.title %></span>
+        <span class="hot-views"><%= new Date(note.created_at).toLocaleDateString('zh-CN') %> · ⏱ <%= note.read_time %> MIN</span>
+      </span>
+    </a>
+    <% }) %>
+  </div>
+</section>
+<% } %>
+
 <% if (posts.length === 0) { %>
 <div class="description">
-  <p>暂无图纸。</p>
-  <p class="mt-sm">前往 <a href="/admin">管理后台</a> 创建第一篇文章。</p>
+  <p>暂无技术文章。可以写一篇教程或复盘，也可以发布<a href="/notes">杂谈</a>。</p>
+  <p class="mt-sm">前往 <a href="/admin">管理后台</a> 创建内容。</p>
 </div>
 <% } else { %>
 <div class="post-grid">

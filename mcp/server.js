@@ -11,6 +11,7 @@ const config = require('../config/loader');
 const postsService = require('../services/posts');
 const uploadsService = require('../services/uploads');
 const statsService = require('../services/stats');
+const { CATEGORY_ARTICLE, CATEGORY_NOTE } = require('../lib/categories');
 const importService = require('../services/import');
 const audit = require('./audit');
 
@@ -114,13 +115,15 @@ function buildServer(req) {
     description: 'List published post summaries with pagination. Use get_post or get_post_by_id to read Markdown content.',
     inputSchema: {
       page: z.number().int().min(1).optional().describe('Page number, default 1'),
-      limit: z.number().int().min(1).max(100).optional().describe('Page size, default 10')
+      limit: z.number().int().min(1).max(100).optional().describe('Page size, default 10'),
+      category: z.enum([CATEGORY_ARTICLE, CATEGORY_NOTE]).optional().describe('Filter by category')
     },
     annotations: READ_ONLY_ANNOTATIONS
-  }, wrapTool(req, 'list_posts', async ({ page, limit }) => {
+  }, wrapTool(req, 'list_posts', async ({ page, limit, category }) => {
     const result = await postsService.listPublished({
       page,
-      limit: limit || config.pagination.defaultLimit
+      limit: limit || config.pagination.defaultLimit,
+      category
     });
     return {
       ...result,
@@ -162,6 +165,7 @@ function buildServer(req) {
       title_en: z.string().optional(),
       excerpt: z.string().optional(),
       tags: z.array(z.string()).optional(),
+      category: z.enum([CATEGORY_ARTICLE, CATEGORY_NOTE]).optional().describe('article (default) or note'),
       published: z.boolean().optional()
     }
   }, wrapTool(req, 'create_post', async (args) => {
@@ -181,6 +185,7 @@ function buildServer(req) {
       title_en: z.string().optional(),
       excerpt: z.string().optional(),
       tags: z.array(z.string()).optional(),
+      category: z.enum([CATEGORY_ARTICLE, CATEGORY_NOTE]).optional().describe('article (default) or note'),
       published: z.boolean().optional()
     }
   }, wrapTool(req, 'update_post', async ({ id, ...patch }) => {
@@ -193,7 +198,8 @@ function buildServer(req) {
       title_en: patch.title_en !== undefined ? patch.title_en : existing.title_en,
       excerpt: patch.excerpt !== undefined ? patch.excerpt : existing.excerpt,
       tags: patch.tags !== undefined ? patch.tags : existing.tags,
-      published: patch.published !== undefined ? patch.published : Boolean(existing.published)
+      published: patch.published !== undefined ? patch.published : Boolean(existing.published),
+      category: patch.category !== undefined ? patch.category : existing.category
     };
     const updated = await postsService.updatePost(id, merged, {
       maxContentBytes: config.mcp.maxContentBytes

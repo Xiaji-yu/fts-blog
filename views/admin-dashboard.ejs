@@ -38,6 +38,7 @@
 
 <div class="admin-btn-group admin-btn-group--center" style="margin: var(--spacing-md) 0;">
   <a href="/admin/new" class="btn"><%= config.admin.newPostLabel %></a>
+  <a href="/admin/new?category=note" class="btn btn-outline">✎ 新建杂谈 · NEW NOTE</a>
   <a href="/admin/import" class="btn btn-outline"><%= config.admin.importLabel %></a>
 </div>
 
@@ -51,6 +52,7 @@
     <tr>
       <th style="width: 60px;">ID</th>
       <th>标题</th>
+      <th style="width: 110px;">分类</th>
       <th style="width: 100px;">状态</th>
       <th style="width: 150px;">创建日期</th>
       <th style="width: 200px;">操作</th>
@@ -66,6 +68,7 @@
         <div style="font-size: 0.8rem; color: var(--muted); font-family: var(--font-mono);"><%= post.title_en %></div>
         <% } %>
       </td>
+      <td><%= post.category === 'note' ? '杂谈' : '技术文章' %></td>
       <td>
         <span class="stamp" style="font-size: 0.65rem; padding: 0.2rem 0.5rem; transform: none; margin: 0; border-width: 1px;">
           <%= post.published ? 'PUBLISHED' : 'DRAFT' %>

@@ -101,6 +101,19 @@ const migrations = [
       tx.run("INSERT INTO sqlite_sequence (name, seq) SELECT 'posts', COALESCE(MAX(id), 0) FROM posts WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'posts')");
       tx.run("UPDATE sqlite_sequence SET seq = (SELECT COALESCE(MAX(id), 0) FROM posts) WHERE name = 'posts'");
     }
+  },
+  {
+    version: 4,
+    name: 'add category to posts',
+    up: (tx) => {
+      const cols = tx.exec('PRAGMA table_info(posts)');
+      const names = cols[0] ? cols[0].values.map((r) => r[1]) : [];
+      if (!names.includes('category')) {
+        tx.run("ALTER TABLE posts ADD COLUMN category TEXT NOT NULL DEFAULT 'article'");
+      }
+      tx.run(`CREATE INDEX IF NOT EXISTS idx_posts_published_category
+              ON posts(published, category, created_at) WHERE deleted_at IS NULL`);
+    }
   }
 ];
 

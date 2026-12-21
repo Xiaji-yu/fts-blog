@@ -45,8 +45,8 @@ async function seedIfEmpty() {
       // Stagger timestamps so ordering (and prev/next navigation) is stable.
       const now = new Date(baseTime - (samplePosts.length - i) * 1000).toISOString();
       tx.run(
-        `INSERT INTO posts (title, title_en, slug, content, excerpt, published, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+        `INSERT INTO posts (title, title_en, slug, content, excerpt, category, published, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'article', 1, ?, ?)`,
         [post.title, post.title_en, post.slug, post.content, post.excerpt, now, now]
       );
       const postId = tx.lastInsertRowid();

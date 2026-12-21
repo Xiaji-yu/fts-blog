@@ -6,13 +6,16 @@ const db = require('../database/db');
 const cache = require('../lib/cache');
 const viewCounter = require('../lib/viewCounter');
 const statsService = require('../services/stats');
+const { CATEGORY_ARTICLE, CATEGORY_NOTE, normalizeCategory } = require('../lib/categories');
 
 // Absolute site base URL is computed per request (res.locals.baseUrl, set in
 // app.js) so feed links follow the host the feed was fetched from.
 
-const POST_SELECT = `p.*, GROUP_CONCAT(t.name) as tags`;
+const POST_SELECT = `p.id, p.title, p.title_en, p.slug, p.content, p.excerpt, p.cover_image,
+                        p.published, p.created_at, p.updated_at, p.view_count,
+                        GROUP_CONCAT(t.name) as tags, p.category`;
 
-async function fetchPublishedPosts({ tag, limit, offset, search }) {
+async function fetchPublishedPosts({ tag, limit, offset, search, category }) {
   let sql = `
     SELECT ${POST_SELECT}
     FROM posts p
@@ -21,6 +24,11 @@ async function fetchPublishedPosts({ tag, limit, offset, search }) {
     WHERE p.published = 1 AND p.deleted_at IS NULL
   `;
   const params = [];
+
+  if (category !== undefined && category !== null && category !== '') {
+    sql += ' AND p.category = ?';
+    params.push(category === CATEGORY_NOTE ? CATEGORY_NOTE : CATEGORY_ARTICLE);
+  }
 
   if (tag) {
     sql += ` AND p.id IN (
@@ -54,6 +62,7 @@ async function fetchPublishedPosts({ tag, limit, offset, search }) {
     created_at: row[8],
     view_count: row[10] !== undefined ? row[10] : 0,
     read_time: Math.max(1, Math.ceil((row[4] ? row[4].length : 0) / (config.site.readingTimeCharsPerMinute || 200))),
+    category: row[12] !== undefined ? row[12] : 'article',
     tags: row[11] ? row[11].split(',') : []
   }));
 }
@@ -84,9 +93,13 @@ async function fetchHotPosts(limit = 3) {
   }));
 }
 
-async function countPublished({ tag, search }) {
+async function countPublished({ tag, search, category }) {
   let sql = 'SELECT COUNT(*) FROM posts p WHERE p.published = 1 AND p.deleted_at IS NULL';
   const params = [];
+  if (category !== undefined && category !== null && category !== '') {
+    sql += ' AND p.category = ?';
+    params.push(category === CATEGORY_NOTE ? CATEGORY_NOTE : CATEGORY_ARTICLE);
+  }
   if (tag) {
     sql += ` AND p.id IN (SELECT pt2.post_id FROM post_tags pt2 JOIN tags t2 ON t2.id = pt2.tag_id WHERE t2.name = ?)`;
     params.push(tag);
@@ -126,13 +139,14 @@ router.get('/', async (req, res) => {
 
     let data = cache.get(cacheKey);
     if (!data) {
-      const [posts, total, stats, hotPosts] = await Promise.all([
-        fetchPublishedPosts({ limit, offset: 0 }),
-        countPublished({}),
+      const [posts, total, stats, hotPosts, latestNotes] = await Promise.all([
+        fetchPublishedPosts({ limit, offset: 0, category: CATEGORY_ARTICLE }),
+        countPublished({ category: CATEGORY_ARTICLE }),
         fetchSiteStats(),
-        fetchHotPosts(3)
+        fetchHotPosts(3),
+        fetchPublishedPosts({ limit: 3, category: CATEGORY_NOTE })
       ]);
-      data = { posts, total, stats, hotPosts };
+      data = { posts, total, stats, hotPosts, latestNotes };
       cache.set(cacheKey, data);
     }
 
@@ -142,6 +156,7 @@ router.get('/', async (req, res) => {
       postCount: data.total,
       stats: data.stats,
       hotPosts: data.hotPosts,
+      latestNotes: data.latestNotes,
       hasMore: data.total > limit,
       blueprint: config.features.blueprint,
       nMark: config.features.nMark
@@ -155,20 +170,26 @@ router.get('/', async (req, res) => {
 // GET /posts - Full archive (all published posts, scrollable list)
 router.get('/posts', async (req, res) => {
   try {
-    const cacheKey = 'posts:all';
+    const category = req.query.category;
+    if (category !== undefined && category !== '' && !['article', 'note'].includes(String(category))) {
+      return res.status(400).send('Invalid category');
+    }
+    const filtered = category !== undefined && category !== null && category !== '';
+    const cacheKey = filtered ? `posts:${normalizeCategory(category)}:all` : 'posts:all';
 
     let posts = cache.get(cacheKey);
     if (!posts) {
-      posts = await fetchPublishedPosts({});
+      posts = await fetchPublishedPosts({ category });
       cache.set(cacheKey, posts);
     }
 
     const stats = await fetchSiteStats();
 
     res.render('posts', {
-      title: `全部图纸 · All Posts — ${config.site.name}`,
+      title: filtered ? `${normalizeCategory(category) === CATEGORY_NOTE ? '杂谈 · Notes' : '技术文章 · Articles'} — ${config.site.name}` : `全部图纸 · All Posts — ${config.site.name}`,
       posts,
       postCount: posts.length,
+      category,
       stats,
       blueprint: config.features.blueprint,
       nMark: config.features.nMark
@@ -206,14 +227,21 @@ router.get('/post/:id', async (req, res) => {
     // View counter (debounced, batched — not a full-file write per view)
     viewCounter.increment(row[0]);
 
-    // Previous / next navigation (older / newer by created_at, id as tiebreaker)
+    // Previous / next navigation stays within the same content category.
+    const category = row[13] !== undefined ? row[13] : CATEGORY_ARTICLE;
     const prevResult = await db.exec(
-      'SELECT id, title FROM posts WHERE published = 1 AND deleted_at IS NULL AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT 1',
-      [row[8], row[8], row[0]]
+      `SELECT id, title FROM posts
+       WHERE published = 1 AND deleted_at IS NULL AND category = ?
+         AND (created_at < ? OR (created_at = ? AND id < ?))
+       ORDER BY created_at DESC, id DESC LIMIT 1`,
+      [category, row[8], row[8], row[0]]
     );
     const nextResult = await db.exec(
-      'SELECT id, title FROM posts WHERE published = 1 AND deleted_at IS NULL AND (created_at > ? OR (created_at = ? AND id > ?)) ORDER BY created_at ASC, id ASC LIMIT 1',
-      [row[8], row[8], row[0]]
+      `SELECT id, title FROM posts
+       WHERE published = 1 AND deleted_at IS NULL AND category = ?
+         AND (created_at > ? OR (created_at = ? AND id > ?))
+       ORDER BY created_at ASC, id ASC LIMIT 1`,
+      [category, row[8], row[8], row[0]]
     );
     const prevPost = prevResult.length > 0 ? { id: prevResult[0].values[0][0], title: prevResult[0].values[0][1] } : null;
     const nextPost = nextResult.length > 0 ? { id: nextResult[0].values[0][0], title: nextResult[0].values[0][1] } : null;
@@ -241,6 +269,30 @@ router.get('/post/:id', async (req, res) => {
     });
   } catch (err) {
     console.error('Post page error:', err);
+    res.status(500).send('Server error');
+  }
+});
+
+// GET /notes - Casual notes (a lightweight card list, not the drawing drum)
+router.get('/notes', async (req, res) => {
+  try {
+    const cacheKey = 'notes:all';
+    let notes = cache.get(cacheKey);
+    if (!notes) {
+      notes = await fetchPublishedPosts({ category: CATEGORY_NOTE });
+      cache.set(cacheKey, notes);
+    }
+    const total = await countPublished({ category: CATEGORY_NOTE });
+    res.render('notes', {
+      title: `杂谈 · Notes — ${config.site.name}`,
+      notes,
+      postCount: total,
+      blueprint: config.features.blueprint,
+      nMark: config.features.nMark,
+      noSplash: true
+    });
+  } catch (err) {
+    console.error('Notes page error:', err);
     res.status(500).send('Server error');
   }
 });
@@ -342,7 +394,15 @@ router.get('/search', async (req, res) => {
 // GET /random - Jump to a random published post (fun way to rediscover content)
 router.get('/random', async (req, res) => {
   try {
-    const result = await db.exec('SELECT id FROM posts WHERE published = 1 AND deleted_at IS NULL ORDER BY RANDOM() LIMIT 1');
+    const category = req.query.type;
+    if (category !== undefined && category !== CATEGORY_ARTICLE && category !== CATEGORY_NOTE) {
+      return res.status(400).send('Invalid category');
+    }
+    const result = await db.exec(
+      `SELECT id FROM posts WHERE published = 1 AND deleted_at IS NULL
+       ${category ? 'AND category = ?' : ''} ORDER BY RANDOM() LIMIT 1`,
+      category ? [category] : []
+    );
     if (result.length === 0 || result[0].values.length === 0) {
       return res.redirect('/');
     }
@@ -360,13 +420,14 @@ router.get('/feed.xml', async (req, res) => {
     const posts = await fetchPublishedPosts({ limit: 20 });
     const items = posts.map((post) => {
       const description = (post.excerpt || (post.title + ' — ' + (post.title_en || ''))).slice(0, 500);
+      const categoryTag = post.category === CATEGORY_NOTE ? '\n    <category>杂谈</category>' : '';
       return `
   <item>
     <title>${escapeXml(post.title)}</title>
     <link>${BASE_URL}/post/${post.id}</link>
     <guid isPermaLink="true">${BASE_URL}/post/${post.id}</guid>
     <pubDate>${toRfc822(post.created_at)}</pubDate>
-    <description>${escapeXml(description)}</description>
+    <description>${escapeXml(description)}</description>${categoryTag}
   </item>`;
     }).join('');
 

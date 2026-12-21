@@ -9,6 +9,7 @@
 const db = require('../database/db');
 const cache = require('../lib/cache');
 const { SLUG_PATTERN, slugify } = require('../lib/slug');
+const { normalizeCategory } = require('../lib/categories');
 
 const ACTIVE = 'deleted_at IS NULL';
 const DELETED = 'deleted_at IS NOT NULL';
@@ -41,6 +42,16 @@ function validatePostInput({ title, slug, content, maxContentBytes }) {
   return null;
 }
 
+function requireCategory(value) {
+  const category = String(value).trim().toLowerCase();
+  if (category !== 'article' && category !== 'note') {
+    const err = new Error('分类只能是 article 或 note · Category must be article or note');
+    err.code = 'VALIDATION';
+    throw err;
+  }
+  return category;
+}
+
 function rowToPost(row) {
   return {
     id: row[0],
@@ -51,6 +62,7 @@ function rowToPost(row) {
     excerpt: row[5],
     cover_image: row[6],
     published: row[7],
+    category: row[13] !== undefined ? row[13] : 'article',
     created_at: row[8],
     updated_at: row[9],
     view_count: row[10] !== undefined ? row[10] : 0,
@@ -66,6 +78,9 @@ function normalizeForWrite(input = {}) {
     slug: slugify(input.slug),
     content: input.content,
     excerpt: input.excerpt || null,
+    category: input.category === undefined || input.category === null || input.category === ''
+      ? 'article'
+      : requireCategory(input.category),
     published: normalizePublished(input.published),
     tags: normalizeTags(input.tags)
   };
@@ -93,29 +108,41 @@ async function getTagsForPost(postId) {
   return result.length > 0 ? result[0].values.map((t) => t[0]) : [];
 }
 
-async function listPublished({ page = 1, limit = 10 } = {}) {
+async function listPublished({ page = 1, limit = 10, category } = {}) {
   const safePage = Math.max(1, parseInt(page, 10) || 1);
   const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
   const offset = (safePage - 1) * safeLimit;
+  const where = ['p.published = 1 AND p.' + ACTIVE];
+  const params = [];
+  if (category !== undefined && category !== null && category !== '') {
+    where.push('p.category = ?');
+    params.push(requireCategory(category));
+  }
 
   const result = await db.exec(
     `SELECT p.*, GROUP_CONCAT(t.name) AS tags
      FROM posts p
      LEFT JOIN post_tags pt ON p.id = pt.post_id
      LEFT JOIN tags t ON pt.tag_id = t.id
-     WHERE p.published = 1 AND p.${ACTIVE}
+     WHERE ${where.join(' AND ')}
      GROUP BY p.id
      ORDER BY p.created_at DESC, p.id DESC
      LIMIT ? OFFSET ?`,
-    [safeLimit, offset]
+    [...params, safeLimit, offset]
   );
   const posts = result.length > 0 ? result[0].values.map((row) => {
     const post = rowToPost(row);
-    post.tags = row[13] ? String(row[13]).split(',').filter(Boolean) : [];
+    post.tags = row[14] ? String(row[14]).split(',').filter(Boolean) : [];
     return post;
   }) : [];
 
-  const countResult = await db.exec(`SELECT COUNT(*) FROM posts WHERE published = 1 AND ${ACTIVE}`);
+  const countWhere = category === undefined || category === null || category === ''
+    ? `published = 1 AND ${ACTIVE}`
+    : 'published = 1 AND deleted_at IS NULL AND category = ?';
+  const countParams = category === undefined || category === null || category === ''
+    ? []
+    : [requireCategory(category)];
+  const countResult = await db.exec(`SELECT COUNT(*) FROM posts WHERE ${countWhere}`, countParams);
   const total = countResult.length > 0 ? countResult[0].values[0][0] : 0;
 
   return {
@@ -167,8 +194,9 @@ async function listSummaries() {
     title_en: row[2],
     slug: row[3],
     published: row[4],
-    created_at: row[5],
-    updated_at: row[6]
+    category: row[5] !== undefined ? row[5] : 'article',
+    created_at: row[6],
+    updated_at: row[7]
   })) : [];
 }
 
@@ -201,10 +229,10 @@ async function createPost(input = {}, { maxContentBytes } = {}) {
   const now = new Date().toISOString();
   const postId = await db.transaction(async (tx) => {
     tx.run(
-      `INSERT INTO posts (title, title_en, slug, content, excerpt, published, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO posts (title, title_en, slug, content, excerpt, category, published, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [normalized.title, normalized.titleEn, normalized.slug, normalized.content,
-        normalized.excerpt, normalized.published, now, now]
+        normalized.excerpt, normalized.category, normalized.published, now, now]
     );
     const id = tx.lastInsertRowid();
     await insertTags(tx, id, normalized.tags);
@@ -234,10 +262,10 @@ async function updatePost(id, input = {}, { maxContentBytes } = {}) {
   await db.transaction(async (tx) => {
     tx.run(
       `UPDATE posts
-       SET title = ?, title_en = ?, slug = ?, content = ?, excerpt = ?, published = ?, updated_at = ?
+       SET title = ?, title_en = ?, slug = ?, content = ?, excerpt = ?, category = ?, published = ?, updated_at = ?
        WHERE id = ?`,
       [normalized.title, normalized.titleEn, normalized.slug, normalized.content,
-        normalized.excerpt, normalized.published, now, postId]
+        normalized.excerpt, normalized.category, normalized.published, now, postId]
     );
     tx.run('DELETE FROM post_tags WHERE post_id = ?', [postId]);
     await insertTags(tx, postId, normalized.tags);
@@ -323,8 +351,8 @@ function upsertBySlugTx(tx, input = {}) {
   if (existing.length > 0 && existing[0].values.length > 0) {
     const postId = existing[0].values[0][0];
     tx.run(
-      'UPDATE posts SET title = ?, title_en = ?, content = ?, excerpt = ?, updated_at = ? WHERE id = ?',
-      [normalized.title, normalized.titleEn, normalized.content, normalized.excerpt, now, postId]
+      'UPDATE posts SET title = ?, title_en = ?, content = ?, excerpt = ?, category = ?, updated_at = ? WHERE id = ?',
+      [normalized.title, normalized.titleEn, normalized.content, normalized.excerpt, normalized.category, now, postId]
     );
     tx.run('DELETE FROM post_tags WHERE post_id = ?', [postId]);
     insertTags(tx, postId, normalized.tags);
@@ -332,10 +360,10 @@ function upsertBySlugTx(tx, input = {}) {
   }
 
   tx.run(
-    `INSERT INTO posts (title, title_en, slug, content, excerpt, published, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+    `INSERT INTO posts (title, title_en, slug, content, excerpt, category, published, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
     [normalized.title, normalized.titleEn, normalized.slug, normalized.content,
-      normalized.excerpt, now, now]
+      normalized.excerpt, normalized.category, now, now]
   );
   const postId = tx.lastInsertRowid();
   insertTags(tx, postId, normalized.tags);

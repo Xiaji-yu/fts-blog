@@ -3201,3 +3201,31 @@ body.lightbox-open {
     display: none;
   }
 }
+
+/* ── Content categories / casual notes ── */
+.notes-page .card {
+  border-style: solid;
+}
+
+.notes-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+}
+
+.nav-links a[href="/notes"] {
+  color: var(--fg-dim);
+}
+
+.category-badge {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  color: var(--fg-dim);
+}
+
+.category-badge--note {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  color: var(--accent-soft);
+}

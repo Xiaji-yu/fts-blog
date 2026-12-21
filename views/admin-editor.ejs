@@ -76,6 +76,17 @@
             </div>
 
             <div class="form-group">
+              <label class="form-label" for="category">内容分类 · Category</label>
+              <select id="category" name="category" class="form-input">
+                <option value="article" <%= (!post || !post.category || post.category === 'article') ? 'selected' : '' %>>技术文章 · Technical Article</option>
+                <option value="note" <%= post && post.category === 'note' ? 'selected' : '' %>>杂谈 · Casual Note</option>
+              </select>
+              <small style="color: var(--muted); font-size: 0.8rem; margin-top: 0.25rem; display: block;">
+                技术文章用于教程与复盘；杂谈用于随想、近期动态和工具推荐。
+              </small>
+            </div>
+
+            <div class="form-group">
               <label class="form-label" for="tags"><%= config.admin.editor.labels.tags %></label>
               <input type="text" id="tags" name="tags" class="form-input" value="<%= post ? post.tags : '' %>" placeholder="技术, 前端, JavaScript">
             </div>

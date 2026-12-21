@@ -12,6 +12,7 @@ const cache = require('../lib/cache');
 const { slugify } = require('../lib/slug');
 const { normalizeYamlValue, parseFrontmatter, convertObsidianSyntax } = require('../lib/obsidian');
 const posts = require('./posts');
+const { normalizeCategory } = require('../lib/categories');
 
 const MD_EXT = config.import.fileExtension || '.md';
 
@@ -95,7 +96,8 @@ async function importMarkdownFile({
       slug,
       content: convertedContent,
       excerpt,
-      tags: tagListFrom(normalized.tags)
+      tags: tagListFrom(normalized.tags),
+      category: normalizeCategory(normalized.category)
     });
   });
 
