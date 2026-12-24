@@ -1697,7 +1697,9 @@ body.page-splash-active {
    Drawing loader · Article transition
    ═══════════════════════════════════════════ */
 
-/* Hide article content until loader finishes (prevents flash) */
+/* Hide article content until loader finishes (prevents flash).
+   When the loader leaves, the blocks do not just appear: they fade and rise
+   in one after another through [data-reveal="seq"] (see main.js). */
 html.drawer-ready .title-block,
 html.drawer-ready .spec-block,
 html.drawer-ready .post-layout,
@@ -1705,6 +1707,8 @@ html.drawer-ready .post-content-full {
   opacity: 0;
 }
 
+/* The overlay leaves the way the homepage splash does: it fades while its
+   content shrinks upward, instead of vanishing in a single frame. */
 .drawing-loader {
   position: fixed;
   inset: 0;
@@ -1715,6 +1719,7 @@ html.drawer-ready .post-content-full {
   justify-content: center;
   opacity: 0;
   pointer-events: none;
+  transition: opacity 0.45s ease;
 }
 
 .drawing-loader.active {
@@ -1741,6 +1746,12 @@ html.drawer-ready .post-content-full {
   gap: 1rem;
   max-width: 520px;
   width: 90%;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
+}
+
+.drawing-loader:not(.active) .drawing-loader-inner {
+  transform: translateY(-28px) scale(0.55);
+  opacity: 0;
 }
 
 .drawing-loader-title {
@@ -3201,12 +3212,22 @@ body.lightbox-open {
   .lightbox,
   .lightbox img,
   .code-copy,
-  .toc-progress {
+  .toc-progress,
+  .drawing-loader,
+  .drawing-loader-inner {
     transition: none !important;
   }
 
   .cursor-glow {
     display: none;
+  }
+}
+
+/* ── Print: blocks that were never scrolled into view still print ── */
+@media print {
+  html.js-anim [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
   }
 }
 

@@ -253,11 +253,18 @@
       if (drawingBar) drawingBar.style.width = '100%';
       if (drawingPercent) drawingPercent.textContent = '100%';
       setTimeout(function () {
+        // The overlay fades out on its own (see .drawing-loader in the CSS).
+        // 120ms into that fade the article starts to surface block by block,
+        // so the two overlap instead of leaving an empty frame between them.
         drawingLoader.classList.remove('active');
-        document.documentElement.classList.remove('drawer-ready');
+        setTimeout(function () {
+          document.documentElement.classList.remove('drawer-ready');
+          startEntrance();
+        }, 120);
+        // Outlast the 0.45s fade before dropping the node.
         setTimeout(function () {
           if (drawingLoader.parentNode) drawingLoader.parentNode.removeChild(drawingLoader);
-        }, 400);
+        }, 650);
         if (callback) callback();
       }, 200);
     }
@@ -394,16 +401,18 @@
       }, 200);
     });
   });
+  /* A page-level loader still covering the viewport. Its own code calls
+     startEntrance() when it clears. */
+  var PAGE_LOADER_SELECTOR =
+    '.error-loader.active, .tags-loader.active, .admin-loader.active,' +
+    ' .api-loader.active, .search-page-loader.active, .drawing-loader.active';
+
   var splash = document.getElementById('pageSplash');
   if (!splash) {
     // No splash on this page. Pages with a page-level loader (tags / search /
     // 404 / admin / api) keep the viewport covered for ~800ms — their loader
     // calls startEntrance() when it clears, so the entrance is not hidden.
-    var pageLoader = document.querySelector(
-      '.error-loader.active, .tags-loader.active, .admin-loader.active,' +
-      ' .api-loader.active, .search-page-loader.active, .drawing-loader.active'
-    );
-    if (!pageLoader) startEntrance();
+    if (!document.querySelector(PAGE_LOADER_SELECTOR)) startEntrance();
   } else if (reducedMotion) {
     splash.classList.add('done');
     startEntrance();
@@ -605,10 +614,26 @@
   }
 
   /* Safety net: if some edge case never calls startEntrance() explicitly
-     (unexpected overlay, script order change), start anyway. Idempotent. */
-  setTimeout(startEntrance, 1800);
+     (unexpected overlay, script order change), start anyway. Idempotent.
+     A loader still covering the viewport holds it back, so the entrance is
+     not played out unseen behind the overlay; the wait is bounded. */
+  var safetyWaits = 0;
+  function startEntranceWhenClear() {
+    if (document.querySelector(PAGE_LOADER_SELECTOR)) {
+      if (safetyWaits++ < 20) setTimeout(startEntranceWhenClear, 400);
+      return;
+    }
+    startEntrance();
+  }
+  setTimeout(startEntranceWhenClear, 1800);
 
-  /* [data-reveal] elements fade in once they intersect the viewport. */
+  /* [data-reveal] elements fade in once they intersect the viewport.
+     data-reveal="seq" asks for more: blocks that enter in the same observer
+     batch are revealed one after another in document order, so a screen full
+     of article paragraphs cascades instead of popping in at once. */
+  var REVEAL_SEQ_STEP = 60;   // ms between two blocks of one batch
+  var REVEAL_SEQ_MAX = 8;     // beyond this index they share the last delay
+
   function initReveal() {
     var els = document.querySelectorAll('[data-reveal]');
     if (!els.length) return;
@@ -616,15 +641,45 @@
       els.forEach(function (el) { el.classList.add('is-in'); });
       return;
     }
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-in');
-          io.unobserve(entry.target);
-        }
-      });
-    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
-    els.forEach(function (el) { io.observe(el); });
+
+    var seq = [];
+    var plain = [];
+    els.forEach(function (el) {
+      if (el.getAttribute('data-reveal') === 'seq') seq.push(el);
+      else plain.push(el);
+    });
+
+    if (plain.length) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-in');
+            io.unobserve(entry.target);
+          }
+        });
+      }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+      plain.forEach(function (el) { io.observe(el); });
+    }
+
+    if (seq.length) {
+      // threshold 0: a block taller than the viewport (a long code listing
+      // or table) may never reach a ratio and must still be revealed.
+      var seqIo = new IntersectionObserver(function (entries) {
+        var batch = entries.filter(function (entry) { return entry.isIntersecting; });
+        batch.sort(function (a, b) {
+          var pos = a.target.compareDocumentPosition(b.target);
+          if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+          return pos & Node.DOCUMENT_POSITION_PRECEDING ? 1 : 0;
+        });
+        batch.forEach(function (entry, index) {
+          var el = entry.target;
+          el.style.setProperty('--reveal-delay', Math.min(index, REVEAL_SEQ_MAX) * REVEAL_SEQ_STEP + 'ms');
+          el.classList.add('is-in');
+          seqIo.unobserve(el);
+        });
+      }, { rootMargin: '0px 0px -8% 0px', threshold: 0 });
+      seq.forEach(function (el) { seqIo.observe(el); });
+    }
   }
 
   /* [data-countup] numbers roll from 0 to their server-rendered value. */
