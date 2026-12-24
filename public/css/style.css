@@ -154,6 +154,8 @@ body::after {
   margin-bottom: 0.75rem;
   color: var(--fg);
   text-shadow: 0 0 20px rgba(var(--tint-rgb), 0.3);
+  /* 长英文单词、链接等不可断行的内容也要能折行，避免窄屏出现横向溢出 */
+  overflow-wrap: anywhere;
 }
 
 .title-block .sub-title {
@@ -171,6 +173,7 @@ body::after {
   letter-spacing: 0.2em;
   color: var(--muted);
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 /* ── Divider ── */
@@ -1748,9 +1751,14 @@ html.drawer-ready .post-content-full {
   text-align: center;
   letter-spacing: 0.1em;
   line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* 长标题必须留在容器内换行：nowrap 会让这个 flex 子项被整行文本撑开，
+     从屏幕左边缘外一直顶到右边缘外，overflow/ellipsis 也就永远不会生效。
+     max-width 把宽度锁回容器，anywhere 保证长英文单词或链接也能断行。 */
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .drawing-loader-sub {
