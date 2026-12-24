@@ -81,16 +81,12 @@ html[data-theme="paper"] .title-block .sub-title {
 /* ── 描边：纸墨用实线，蓝图才用虚线 ── */
 html[data-theme="paper"] .card,
 html[data-theme="paper"] .hot-item,
-html[data-theme="paper"] .drum-viewport,
-html[data-theme="paper"] .hero-search,
 html[data-theme="paper"] .status-panel,
-html[data-theme="paper"] .upload-zone,
-html[data-theme="paper"] .posts-page .homepage-content {
+html[data-theme="paper"] .upload-zone {
   border-style: solid;
 }
 
-html[data-theme="paper"] .post-list-item,
-html[data-theme="paper"] .drum-item {
+html[data-theme="paper"] .post-list-item {
   border-bottom-style: solid;
 }
 
@@ -107,7 +103,6 @@ html[data-theme="paper"] .card,
 html[data-theme="paper"] .btn,
 html[data-theme="paper"] .form-input,
 html[data-theme="paper"] .form-textarea,
-html[data-theme="paper"] .drum-viewport,
 html[data-theme="paper"] .back-to-top,
 html[data-theme="paper"] .theme-toggle--floating,
 html[data-theme="paper"] .modal-overlay {
@@ -205,26 +200,6 @@ html[data-theme="paper"] .form-textarea:focus {
 html[data-theme="paper"] .modal-content {
   background: var(--bg-card);
   border-color: var(--fg);
-}
-
-/* On paper, 0.22 opacity makes the inactive rows nearly invisible —
-   lift them so the archive still reads as a list. */
-html[data-theme="paper"] .drum-item {
-  opacity: 0.55;
-}
-
-html[data-theme="paper"] .drum-item:hover {
-  opacity: 0.8;
-}
-
-html[data-theme="paper"] .drum-item.active {
-  opacity: 1;
-  background: var(--bg-hover);
-  box-shadow: inset 0 0 0 1px var(--fg);
-}
-
-html[data-theme="paper"] .drum-item.active .drum-number {
-  transform: none;
 }
 
 /* 进度条 / 加载条：墨色渐变，不再有橙色光晕 */
@@ -325,14 +300,6 @@ html[data-theme="paper"] .code-copy.copied {
   color: var(--bg);
   border-color: var(--fg);
   box-shadow: none;
-}
-
-/* ── 归档页的蓝图框：改成一圈实线，去掉角标动画感 ── */
-html[data-theme="paper"] .posts-page .homepage-content {
-  background:
-    radial-gradient(rgba(17, 17, 17, 0.05) 0.8px, transparent 0.9px),
-    var(--bg);
-  background-size: 24px 24px, 100% 100%;
 }
 
 /* ── 灯箱：保留深底，让图片成为唯一焦点 ── */

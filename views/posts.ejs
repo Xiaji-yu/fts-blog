@@ -1,13 +1,28 @@
-<%- include('partials/header', { title: title, wide: true, splashBrand: '图纸数据库', splashSub: 'DRAWING DATABASE', splashTagline: '共 ' + postCount + ' 条记录 · TOTAL RECORDS' }) %>
+<%- include('partials/header', { title: title, wide: true, noSplash: true }) %>
 
-<style>
-  .posts-page .post-list-item {
-    user-select: none;
-    -webkit-user-select: none;
+<%
+  /* posts 已按 created_at 倒序；Map 保持插入顺序，所以年份自然也是倒序。
+     日期优先直接取字符串前 10 位："2026-12-23" 会被 Date 当成 UTC，
+     再用本地 getter 读的话，在 UTC 以西的时区会偏一天。 */
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function postDate(raw) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw || ''));
+    if (m) return { year: +m[1], month: +m[2], day: +m[3] };
+    var d = new Date(raw);
+    return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
   }
-</style>
 
-<div class="homepage-content posts-page">
+  var byYear = new Map();
+  posts.forEach(function (post) {
+    var year = postDate(post.created_at).year;
+    if (!byYear.has(year)) byYear.set(year, []);
+    byYear.get(year).push(post);
+  });
+  var years = Array.from(byYear.entries());
+%>
+
+<div class="posts-page">
 
 <div class="title-block">
   <h1 class="main-title">图纸数据库</h1>
@@ -15,66 +30,84 @@
   <p class="sub-title-en typewriter" id="typewriterLine" data-text="共 <%= postCount %> 条记录 · TOTAL RECORDS">共 <%= postCount %> 条记录 · TOTAL RECORDS</p>
 </div>
 
-<div class="compass-marker" aria-hidden="true">N</div>
-
 <hr class="divider">
 
 <div class="spec-block">
-  <p><span class="label">图号</span> <strong><%= config.blueprint.prefix %>-DB</strong> · 比例 1:1 · <span class="label">系统</span> <strong>SQLITE</strong> · <span class="label">记录</span> <strong><%= postCount %> ROWS</strong></p>
+  <p><span class="spec-pair"><span class="label">图号</span> <strong><%= config.blueprint.prefix %>-DB</strong></span> · <span class="spec-pair">比例 1:1</span> · <span class="spec-pair"><span class="label">系统</span> <strong>SQLITE</strong></span> · <span class="spec-pair"><span class="label">记录</span> <strong><%= postCount %> ROWS</strong></span><% if (category) { %> · <span class="spec-pair"><span class="label">筛选</span> <strong><%= category === 'note' ? '杂谈' : '技术文章' %></strong> <a href="/posts">显示全部</a></span><% } %></p>
 </div>
 
-<div class="blueprint-stamp" aria-hidden="true">
-  <span class="stamp-text">图纸数据库</span>
-  <span class="stamp-sub">DRAWING DATABASE · REV 0</span>
-</div>
-
-<div class="hero-actions">
-<form method="GET" action="/search" class="hero-search search-form" role="search">
-  <div class="search-input-wrap">
-    <input type="search" name="q" class="form-input" placeholder="查询图纸 · QUERY DRAWINGS…" aria-label="站内搜索" required>
-    <button type="submit" class="btn btn-sm">查询 · QUERY</button>
-  </div>
-  <div class="search-loader" aria-hidden="true">
-    <div class="search-loader-ring"></div>
-    <div class="search-loader-text">检索中</div>
-  </div>
-</form>
-</div>
-
-<div class="drum-viewport" id="drumViewport" tabindex="0" role="listbox" aria-label="图纸数据库">
-  <span class="scale-indicator" aria-hidden="true">SCALE 1:1</span>
-  <div class="drum-track" id="drumTrack">
-    <% posts.forEach((post, index) => { %>
-    <a href="/post/<%= post.id %>" class="drum-item" role="option" data-index="<%= index %>" aria-label="<%= post.title %>">
-      <div class="drum-number"><%= String(index + 1).padStart(3, '0') %></div>
-      <div class="drum-body">
-        <div class="drum-title"><%= post.title %></div>
-        <% if (post.title_en) { %><div class="drum-title-en"><%= post.title_en %></div><% } %>
-      </div>
-      <div class="drum-meta">
-        <div><%= new Date(post.created_at).toLocaleDateString('zh-CN') %></div>
-        <div class="card-stats">⏱ <%= post.read_time %> MIN · <%= new Intl.NumberFormat('en-US').format(post.view_count) %> VIEWS</div>
-      </div>
-    </a>
+<div class="archive-toolbar">
+  <form method="GET" action="/search" class="search-form archive-search" role="search">
+    <div class="search-input-wrap">
+      <input type="search" name="q" class="form-input" placeholder="查询图纸 · QUERY" aria-label="站内搜索" required>
+      <button type="submit" class="btn btn-sm">查询</button>
+    </div>
+    <div class="search-loader" aria-hidden="true">
+      <div class="search-loader-ring"></div>
+      <div class="search-loader-text">检索中</div>
+    </div>
+  </form>
+  <% if (years.length) { %>
+  <nav class="archive-years" aria-label="按年份跳转">
+    <% years.forEach(function (entry) { %>
+    <a href="#y<%= entry[0] %>" class="archive-year-chip"><span><%= entry[0] %></span><span class="archive-year-chip-count"><%= entry[1].length %></span></a>
     <% }) %>
-  </div>
+  </nav>
+  <% } %>
 </div>
 
-<div class="blueprint-plate" aria-hidden="true">
-  <span class="plate-text">END OF DATABASE</span>
-  <span class="plate-sub">— EOF —</span>
+<div class="archive-index">
+  <% if (!posts.length) { %>
+  <p class="description">还没有已发布的图纸。前往 <a href="/admin/new">新建第一篇</a>。</p>
+  <% } else { %>
+  <div class="archive-cols" aria-hidden="true">
+    <span></span>
+    <div class="archive-cols-grid">
+      <span>日期 · DATE</span>
+      <span>标题 · TITLE</span>
+      <span>阅读 · 浏览 · STATS</span>
+    </div>
+  </div>
+  <% years.forEach(function (entry) { var year = entry[0]; var list = entry[1]; %>
+  <section class="archive-year" id="y<%= year %>" aria-labelledby="y<%= year %>-head">
+    <header class="archive-year-head" id="y<%= year %>-head">
+      <h2 class="archive-year-num"><%= year %></h2>
+      <p class="archive-year-count"><%= list.length %> 篇 · <%= list.length %> DRAWINGS</p>
+    </header>
+    <ol class="archive-list">
+      <% list.forEach(function (post) {
+           var d = postDate(post.created_at);
+           var iso = d.year + '-' + pad2(d.month) + '-' + pad2(d.day);
+           var md = pad2(d.month) + '.' + pad2(d.day);
+      %>
+      <li>
+        <a href="/post/<%= post.id %>" class="archive-row" data-reveal="seq">
+          <time class="archive-date" datetime="<%= iso %>"><%= md %></time>
+          <span class="archive-main">
+            <span class="archive-title"><%= post.title %></span>
+            <% if (post.title_en) { %><span class="archive-title-en"><%= post.title_en %></span><% } %>
+          </span>
+          <span class="archive-meta">
+            <% if (post.category === 'note') { %><span class="archive-kind">杂谈</span><% } %>
+            <span><%= post.read_time %> MIN · <%= new Intl.NumberFormat('en-US').format(post.view_count) %> VIEWS</span>
+          </span>
+        </a>
+      </li>
+      <% }) %>
+    </ol>
+  </section>
+  <% }) %>
+  <% } %>
 </div>
 
 <hr class="divider">
 
 <div class="text-center mt-md">
-  <div style="display: flex; justify-content: center; align-items: center; gap: var(--spacing-sm); flex-wrap: wrap;">
-    <a href="/" class="card-link" style="display: inline-flex; border: 1px solid var(--border); padding: 0.5rem 1.2rem; background: rgba(var(--tint-rgb), 0.05);"><%= config.post.backToIndex %></a>
-    <a href="/random" class="card-link" style="display: inline-flex; border: 1px solid var(--border); padding: 0.5rem 1.2rem;">随机一张 · RANDOM ⟳</a>
+  <div class="archive-actions">
+    <a href="/" class="card-link"><%= config.post.backToIndex %></a>
+    <a href="/random" class="card-link">随机一张 · RANDOM ⟳</a>
   </div>
 </div>
-
-<div class="compass-marker compass-s" aria-hidden="true">S</div>
 
 </div>
 

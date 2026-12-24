@@ -83,135 +83,6 @@
     return window.scrollY || docEl.scrollTop || 0;
   }
 
-  /* ── Drum list (archive page) ── */
-  var drumViewport = document.getElementById('drumViewport');
-  if (drumViewport) {
-    var drumTrack = document.getElementById('drumTrack');
-    var drumItems = drumTrack ? drumTrack.querySelectorAll('.drum-item') : [];
-    if (drumItems.length) {
-      var drumItemHeight = 110;
-      var drumIndex = 0;
-
-      function getDrumVisibleCount() {
-        return Math.max(1, Math.floor(drumViewport.clientHeight / drumItemHeight));
-      }
-
-      function updateDrum() {
-        var visible = getDrumVisibleCount();
-        var offset = drumIndex * drumItemHeight;
-        var center = (drumViewport.clientHeight - drumItemHeight) / 2;
-        drumTrack.style.transform = 'translateY(' + (center - offset) + 'px)';
-        drumItems.forEach(function (item, i) {
-          item.classList.toggle('active', i === drumIndex);
-          item.setAttribute('aria-selected', i === drumIndex ? 'true' : 'false');
-        });
-      }
-
-      function setDrumIndex(next) {
-        next = Math.max(0, Math.min(drumItems.length - 1, next));
-        if (next !== drumIndex) {
-          drumIndex = next;
-          updateDrum();
-        }
-      }
-
-      drumViewport.addEventListener('wheel', function (e) {
-        e.preventDefault();
-        if (e.deltaY > 0) setDrumIndex(drumIndex + 1);
-        if (e.deltaY < 0) setDrumIndex(drumIndex - 1);
-      }, { passive: false });
-
-      document.addEventListener('keydown', function (e) {
-        if (document.activeElement !== drumViewport) return;
-        if (e.key === 'ArrowDown') { e.preventDefault(); setDrumIndex(drumIndex + 1); }
-        if (e.key === 'ArrowUp') { e.preventDefault(); setDrumIndex(drumIndex - 1); }
-      });
-
-      var touchStartY = 0;
-      var touchOffset = 0;
-      var isTouching = false;
-      var suppressClick = false;
-      var justSwiped = false;
-
-      drumViewport.addEventListener('touchstart', function (e) {
-        if (e.touches.length !== 1) return;
-        touchStartY = e.touches[0].clientY;
-        touchOffset = 0;
-        isTouching = true;
-        suppressClick = false;
-        justSwiped = false;
-      }, { passive: true });
-
-      drumViewport.addEventListener('touchmove', function (e) {
-        if (!isTouching || e.touches.length !== 1) return;
-        e.preventDefault();
-        var y = e.touches[0].clientY;
-        var raw = y - touchStartY;
-
-        if (!suppressClick && Math.abs(raw) > 8) {
-          suppressClick = true;
-        }
-
-        var center = (drumViewport.clientHeight - drumItemHeight) / 2;
-        var base = drumIndex * drumItemHeight;
-        var pixelOffset = base + raw;
-        var maxPixelOffset = Math.max(0, (drumItems.length - 1) * drumItemHeight);
-
-        if (pixelOffset < 0) {
-          var overTop = -pixelOffset;
-          raw = raw * (1 - Math.min(0.75, overTop * 0.35 / drumItemHeight));
-        } else if (pixelOffset > maxPixelOffset) {
-          var overBottom = pixelOffset - maxPixelOffset;
-          raw = raw * (1 - Math.min(0.75, overBottom * 0.35 / drumItemHeight));
-        }
-
-        touchOffset = raw;
-        drumTrack.style.transform = 'translateY(' + (center - base + raw) + 'px)';
-      }, { passive: false });
-
-      drumViewport.addEventListener('touchend', function (e) {
-        if (!isTouching) return;
-        isTouching = false;
-
-        if (suppressClick && Math.abs(touchOffset) > 8) {
-          var rawStep = -touchOffset / drumItemHeight;
-          var step = Math.round(rawStep);
-          step = Math.max(-2, Math.min(2, step));
-          setDrumIndex(drumIndex + step);
-          justSwiped = true;
-          setTimeout(function () { justSwiped = false; }, 400);
-        }
-
-        touchOffset = 0;
-        suppressClick = false;
-      }, { passive: true });
-
-      drumViewport.addEventListener('click', function (e) {
-        if (justSwiped) {
-          justSwiped = false;
-          return;
-        }
-        var item = e.target.closest('.drum-item');
-        if (!item) return;
-        var idx = parseInt(item.getAttribute('data-index'), 10);
-        if (!isNaN(idx)) {
-          drumIndex = idx;
-          updateDrum();
-        }
-      });
-
-      drumViewport.addEventListener('dblclick', function (e) {
-        var item = e.target.closest('.drum-item');
-        if (item) {
-          e.preventDefault();
-          window.location.href = item.getAttribute('href');
-        }
-      });
-
-      updateDrum();
-    }
-  }
-
   /* ── Drawing loader (article transition) ── */
   var drawingLoader = document.getElementById('drawingLoader');
   var drawingBar = document.getElementById('drawingBar');
@@ -391,7 +262,7 @@
   });
 
   /* ── Search form loading state ── */
-  var searchForms = document.querySelectorAll('.search-form, .hero-search');
+  var searchForms = document.querySelectorAll('.search-form');
   searchForms.forEach(function (form) {
     form.addEventListener('submit', function (e) {
       e.preventDefault();

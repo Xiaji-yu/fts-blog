@@ -1296,17 +1296,6 @@ html.js .post-body .mermaid:not([data-rendered]) {
   margin: 0 0 var(--spacing-md);
 }
 
-.hero-search {
-  display: flex;
-  gap: var(--spacing-xs);
-  min-width: min(480px, 100%);
-}
-
-.hero-search .form-input {
-  flex: 1;
-  min-width: 0;
-}
-
 .btn-random {
   border-color: var(--accent);
   color: var(--accent);
@@ -1492,10 +1481,6 @@ html.js .post-body .mermaid:not([data-rendered]) {
   .hero-actions {
     flex-direction: column;
     align-items: stretch;
-  }
-
-  .hero-search {
-    min-width: 0;
   }
 
   .btn-random {
@@ -1958,219 +1943,391 @@ html.drawer-ready .post-content-full {
   text-align: right;
 }
 
-.post-list--archive .post-list-item {
-  padding: var(--spacing-sm) var(--spacing-sm);
+/* ═══════════════════════════════════════════
+   Archive page · Drawing index (year-grouped register)
+   整行就是链接：单击 / 单点直接打开文章，页面滚动交给浏览器自己处理。
+   ═══════════════════════════════════════════ */
+
+/* 标题区收紧：索引列表要在首屏就能看到，而不是先滑过一大片留白 */
+.posts-page .title-block {
+  padding: var(--spacing-sm) 0 0;
 }
 
-.post-list--archive .post-list-index {
-  font-size: 1.25rem;
-  min-width: 3rem;
+.posts-page .title-block .main-title {
+  font-size: 2rem;
+  margin-bottom: 0.3rem;
 }
 
-.post-list--archive .post-list-item:hover {
-  border-left-color: var(--accent);
-  border-right-color: var(--accent);
-  background: rgba(var(--accent-rgb), 0.04);
+.posts-page .title-block .sub-title {
+  font-size: 1rem;
+  margin-bottom: 0.2rem;
 }
 
-/* ── Drum list (archive page) ── */
-.drum-viewport {
-  height: 520px;
-  overflow: hidden;
-  position: relative;
-  margin: var(--spacing-lg) auto;
-  max-width: 1100px;
-  border: 1px dashed var(--border);
-  background: var(--bg-card);
-  backdrop-filter: blur(10px);
-  cursor: pointer;
-  transition: border-color 0.3s ease, box-shadow 0.3s ease, background 0.3s ease;
-  touch-action: none;
+.posts-page .divider {
+  margin: var(--spacing-sm) 0;
 }
 
-.drum-viewport::before {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  pointer-events: none;
-  background:
-    linear-gradient(to right, var(--border-strong)) no-repeat 0 0 / 12px 1.8px,
-    linear-gradient(to bottom, var(--border-strong)) no-repeat 0 0 / 1.8px 12px,
-    linear-gradient(to left, var(--border-strong)) no-repeat 100% 0 / 12px 1.8px,
-    linear-gradient(to bottom, var(--border-strong)) no-repeat 100% 0 / 1.8px 12px,
-    linear-gradient(to right, var(--border-strong)) no-repeat 0 100% / 12px 1.8px,
-    linear-gradient(to top, var(--border-strong)) no-repeat 0 100% / 1.8px 12px,
-    linear-gradient(to left, var(--border-strong)) no-repeat 100% 100% / 12px 1.8px,
-    linear-gradient(to top, var(--border-strong)) no-repeat 100% 100% / 1.8px 12px;
-  background-repeat: no-repeat;
+.posts-page .spec-block {
+  margin: var(--spacing-xs) 0;
 }
 
-.drum-viewport:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-hover);
-  box-shadow: 0 0 30px rgba(var(--tint-rgb), 0.08);
+/* 规格行只在「对」之间折行，不会把「记录」拆成「记 / 录」 */
+.posts-page .spec-pair {
+  white-space: nowrap;
 }
 
-.drum-viewport:focus-visible {
-  border-color: var(--border-strong);
-  box-shadow: 0 0 0 2px rgba(var(--tint-rgb), 0.25);
-}
-
-.drum-track {
-  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.drum-item {
-  height: 110px;
+/* ── Toolbar: query + year jumps ── */
+.archive-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-lg);
-  padding: 0 var(--spacing-lg);
-  border-bottom: 1px dashed var(--border);
-  cursor: pointer;
-  opacity: 0.22;
-  transition: opacity 0.4s ease, background 0.4s ease, border-color 0.4s ease, transform 0.4s ease, box-shadow 0.4s ease;
-  text-decoration: none;
-  color: inherit;
-  border-left: 3px solid transparent;
-  border-right: 3px solid transparent;
-  position: relative;
+  justify-content: space-between;
+  gap: var(--spacing-sm) var(--spacing-md);
+  max-width: 1100px;
+  margin: var(--spacing-sm) auto var(--spacing-xs);
 }
 
-.drum-item::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(to right, transparent 0%, rgba(var(--tint-rgb), 0.03) 50%, transparent 100%) no-repeat 0 0 / 200% 100%;
-  opacity: 0;
-  transition: opacity 0.4s ease;
+.archive-search {
+  flex: 1 1 18rem;
+  max-width: 30rem;
 }
 
-.drum-item:hover {
-  opacity: 0.75;
-  background: rgba(var(--tint-rgb), 0.03);
-}
-
-.drum-item.active {
-  opacity: 1;
-  background: rgba(var(--tint-rgb), 0.08);
-  border-left-color: var(--accent);
-  transform: translateX(4px) scale(1.01);
-  box-shadow: inset 0 0 0 1px rgba(var(--tint-rgb), 0.05), 0 8px 24px rgba(0, 0, 0, 0.25);
-}
-
-.drum-item.active::before {
-  opacity: 1;
-  background-position: -100% 0;
-}
-
-.drum-number {
-  font-family: var(--font-mono);
-  font-size: 2.2rem;
-  font-weight: 700;
-  color: var(--accent);
-  min-width: 3.4rem;
-  text-align: right;
+/* 按钮不参与压缩：窄屏上「查询」不该被挤成竖排 */
+.search-input-wrap .btn {
   flex-shrink: 0;
-  opacity: 0.9;
-  transition: opacity 0.4s ease, transform 0.4s ease;
+  white-space: nowrap;
 }
 
-.drum-item.active .drum-number {
-  opacity: 1;
-  transform: scale(1.05);
-  text-shadow: 0 0 18px rgba(var(--tint-rgb), 0.35);
-}
-
-.drum-body {
-  flex: 1;
-  min-width: 0;
+.archive-years {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: 0.4rem;
 }
 
-.drum-title {
-  font-size: 1.4rem;
-  font-weight: 700;
-  color: var(--fg);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  line-height: 1.35;
-  letter-spacing: 0.02em;
-}
-
-.drum-title-en {
+.archive-year-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--border);
   font-family: var(--font-mono);
-  font-size: 1rem;
-  color: var(--muted);
-  letter-spacing: 0.08em;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  color: var(--fg);
+  text-decoration: none;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
 
-.drum-meta {
+.archive-year-chip-count {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.archive-year-chip:hover,
+.archive-year-chip:focus-visible {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: var(--bg);
+}
+
+.archive-year-chip:hover .archive-year-chip-count,
+.archive-year-chip:focus-visible .archive-year-chip-count {
+  color: inherit;
+}
+
+/* ── Index ── */
+.archive-index {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+/* 列头只在桌面显示；与行同一套栅格，右边给悬停箭头留出同样的空位 */
+.archive-cols {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  column-gap: var(--spacing-md);
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.archive-cols-grid {
+  display: grid;
+  grid-template-columns: 4.25rem minmax(0, 1fr) auto;
+  column-gap: var(--spacing-md);
+  padding: 0 calc(var(--spacing-sm) + 1.5rem) 0 var(--spacing-md);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.archive-cols-grid span:last-child {
+  text-align: right;
+}
+
+/* ── Year section: 左栏是粘住的年份，右栏是带标尺的列表 ── */
+.archive-year {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  column-gap: var(--spacing-md);
+  padding: var(--spacing-md) 0 var(--spacing-sm);
+  scroll-margin-top: var(--spacing-md);
+}
+
+.archive-year + .archive-year {
+  border-top: 1px solid var(--border);
+}
+
+.archive-year-head {
+  position: sticky;
+  top: var(--spacing-md);
+  align-self: start;
+}
+
+.archive-year-num {
+  font-family: var(--font-mono);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--fg);
+}
+
+.archive-year-count {
+  margin-top: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.archive-list {
+  list-style: none;
+  border-left: 1px solid var(--border);
+}
+
+.archive-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 4.25rem minmax(0, 1fr) auto;
+  column-gap: var(--spacing-md);
+  align-items: baseline;
+  padding: 0.85rem calc(var(--spacing-sm) + 1.5rem) 0.85rem var(--spacing-md);
+  border-bottom: 1px solid var(--border);
+  color: inherit;
+  text-decoration: none;
+  transition: background 0.2s ease;
+}
+
+.archive-list li:last-child .archive-row {
+  border-bottom: none;
+}
+
+.archive-row:hover,
+.archive-row:active {
+  background: var(--bg-hover);
+}
+
+.archive-date {
+  position: relative;
   font-family: var(--font-mono);
   font-size: 0.85rem;
+  letter-spacing: 0.04em;
   color: var(--muted);
   white-space: nowrap;
-  text-align: right;
-  flex-shrink: 0;
-  min-width: 9rem;
+}
+
+/* 标尺刻度：每行一根，悬停时伸长并换成强调色 */
+.archive-date::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--spacing-md));
+  top: 50%;
+  width: 0.5rem;
+  height: 1px;
+  background: var(--border-strong);
+  transition: width 0.25s ease, background 0.25s ease;
+}
+
+.archive-row:hover .archive-date::before,
+.archive-row:focus-visible .archive-date::before {
+  width: 0.9rem;
+  background: var(--accent);
+}
+
+.archive-main {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 0.25rem;
+  gap: 0.2rem;
+  min-width: 0;
 }
 
-.drum-meta::before {
-  content: '';
-  display: block;
-  width: 24px;
-  height: 1px;
-  background: var(--border);
-  margin-bottom: 0.15rem;
-  transition: background 0.4s ease;
+.archive-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--fg);
+  overflow-wrap: anywhere;
 }
 
-.drum-item.active .drum-meta::before {
-  background: var(--accent);
-  box-shadow: 0 0 8px var(--accent-glow);
+.archive-row:hover .archive-title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
 }
 
-@media (max-width: 768px) {
-  .drum-viewport {
-    height: 420px;
-  }
+.archive-title-en {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-  .drum-item {
-    height: 100px;
-    padding: 0 var(--spacing-sm);
-    gap: var(--spacing-sm);
-  }
+.archive-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  white-space: nowrap;
+}
 
-  .drum-number {
-    font-size: 1.5rem;
-    min-width: 2.6rem;
-  }
+.archive-kind {
+  padding: 0 0.35rem;
+  border: 1px solid var(--border);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  color: var(--fg-dim);
+}
 
-  .drum-title {
-    font-size: 1.1rem;
-  }
-
-  .drum-title-en {
+/* 悬停箭头只在有指针悬停的设备上出现；触屏上不占位置 */
+@media (hover: hover) {
+  .archive-row::after {
+    content: '→';
+    position: absolute;
+    right: var(--spacing-sm);
+    top: 50%;
+    transform: translate(-0.4rem, -50%);
+    font-family: var(--font-mono);
     font-size: 0.85rem;
+    color: var(--accent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease, transform 0.25s ease;
   }
 
-  .drum-meta {
-    font-size: 0.72rem;
-    min-width: 7.5rem;
+  .archive-row:hover::after,
+  .archive-row:focus-visible::after {
+    opacity: 1;
+    transform: translate(0, -50%);
+  }
+}
+
+.archive-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+}
+
+.archive-actions .card-link {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  padding: 0.5rem 1.2rem;
+}
+
+/* ── Mobile: 单列，年份变成吸顶的通栏小标题 ── */
+@media (max-width: 900px) {
+  .archive-cols {
+    display: none;
+  }
+
+  .archive-year {
+    display: block;
+    padding: 0 0 var(--spacing-xs);
+    scroll-margin-top: 0;
+  }
+
+  .archive-year + .archive-year {
+    border-top: none;
+  }
+
+  .archive-year-head {
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--spacing-sm);
+    /* 右侧留 1rem：右上角固定的 N 标记不会压到篇数上 */
+    padding: 0.55rem 1rem 0.55rem 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .archive-year-num {
+    font-size: 1.15rem;
+  }
+
+  .archive-year-count {
+    margin-top: 0;
+  }
+
+  .archive-list {
+    border-left: none;
+  }
+
+  .archive-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'date meta'
+      'main main';
+    row-gap: 0.3rem;
+    padding: 0.8rem 0;
+  }
+
+  .archive-date {
+    grid-area: date;
+  }
+
+  .archive-meta {
+    grid-area: meta;
+    justify-self: end;
+  }
+
+  .archive-main {
+    grid-area: main;
+  }
+
+  .archive-date::before {
+    display: none;
+  }
+
+  .archive-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .posts-page .title-block .main-title {
+    font-size: 1.7rem;
+  }
+
+  .archive-title {
+    font-size: 1rem;
+  }
+
+  .archive-meta {
+    font-size: 0.7rem;
   }
 }
 
@@ -2230,415 +2387,11 @@ body.loaded .description { animation-delay: 0.3s; }
   }
 }
 
-/* ═══════════════════════════════════════════
-   Archive page · Drawing database decorations
-   ═══════════════════════════════════════════ */
-
-/* Blueprint frame around archive content */
-.posts-page .homepage-content {
-  position: relative;
-  padding: var(--spacing-lg);
-  border: 1px dashed var(--border);
-  background:
-    linear-gradient(rgba(var(--tint-rgb), 0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(var(--tint-rgb), 0.02) 1px, transparent 1px),
-    var(--bg);
-  background-size: 24px 24px, 24px 24px, 100% 100%;
-}
-
-/* Corner brackets (technical drawing style) */
-.posts-page .homepage-content {
-  position: relative;
-}
-
-.posts-page .homepage-content::before,
-.posts-page .homepage-content::after {
-  content: '';
-  position: absolute;
-  width: 24px;
-  height: 24px;
-  border-color: var(--accent);
-  border-style: solid;
-  pointer-events: none;
-  opacity: 0.6;
-}
-
-/* Top-left corner */
-.posts-page .homepage-content::before {
-  top: -1px;
-  left: -1px;
-  border-width: 2px 0 0 2px;
-}
-
-/* Top-right corner */
-.posts-page .homepage-content > .title-block::after {
-  content: '';
-  position: absolute;
-  top: -1px;
-  right: -1px;
-  width: 24px;
-  height: 24px;
-  border-color: var(--accent);
-  border-style: solid;
-  border-width: 2px 2px 0 0;
-  pointer-events: none;
-  opacity: 0.6;
-}
-
-/* Bottom-left corner */
-.posts-page .homepage-content > .text-center::before {
-  content: '';
-  position: absolute;
-  bottom: -1px;
-  left: -1px;
-  width: 24px;
-  height: 24px;
-  border-color: var(--accent);
-  border-style: solid;
-  border-width: 0 0 2px 2px;
-  pointer-events: none;
-  opacity: 0.6;
-}
-
-/* Bottom-right corner (already exists via .homepage-content::after, keep it) */
-.posts-page .homepage-content::after {
-  bottom: -1px;
-  right: -1px;
-  border-width: 0 2px 2px 0;
-}
-
-/* Additional corner marks via inset box-shadow */
-.posts-page .title-block {
-  position: relative;
-}
-
-.posts-page .title-block::before {
-  content: '◆';
-  position: absolute;
-  top: -0.5rem;
-  right: 0;
-  font-size: 0.65rem;
-  color: var(--accent);
-  opacity: 0.5;
-  letter-spacing: 0.1em;
-}
-
-/* Scale indicator for drum viewport */
-.drum-viewport {
-  position: relative;
-}
-
-.drum-viewport::after {
-  content: 'SCALE 1:1';
-  position: absolute;
-  bottom: 0.5rem;
-  right: 0.75rem;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: var(--muted);
-  letter-spacing: 0.15em;
-  opacity: 0.5;
-  pointer-events: none;
-}
-
-/* Query stamp style for search form */
-.hero-search {
-  position: relative;
-}
-
-.hero-search::before {
-  content: 'QUERY';
-  position: absolute;
-  top: -0.6rem;
-  left: 0.5rem;
-  font-family: var(--font-mono);
-  font-size: 0.55rem;
-  color: var(--muted);
-  letter-spacing: 0.2em;
-  opacity: 0.6;
-  background: var(--bg);
-  padding: 0 0.4rem;
-}
-
-.hero-search::after {
-  content: '►';
-  position: absolute;
-  right: 0.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: var(--accent);
-  opacity: 0.4;
-  pointer-events: none;
-}
-
-/* Archive list item technical style */
-.drum-item {
-  position: relative;
-}
-
-.drum-item::after {
-  content: attr(data-index);
-  position: absolute;
-  right: 0.75rem;
-  top: 50%;
-  transform: translateY(-50%);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: var(--muted);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-  letter-spacing: 0.1em;
-}
-
-.drum-item:hover::after {
-  opacity: 0.4;
-}
-
-/* Bottom technical plate to balance top stamp */
-.posts-page .drum-viewport + .divider {
-  position: relative;
-}
-
-.posts-page .drum-viewport + .divider::before,
-.posts-page .drum-viewport + .divider::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  width: 40px;
-  height: 1px;
-  background: var(--border-strong);
-  opacity: 0.4;
-}
-
-.posts-page .drum-viewport + .divider::before {
-  left: 0;
-}
-
-.posts-page .drum-viewport + .divider::after {
-  right: 0;
-}
-
-/* Technical reference markers */
-.posts-page .spec-block {
-  position: relative;
-  padding-left: 1.2rem;
-  padding-right: 1.2rem;
-}
-
-.posts-page .spec-block::before {
-  content: '▣';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 0.6rem;
-  color: var(--accent);
-  opacity: 0.5;
-}
-
-.posts-page .spec-block::after {
-  content: '◈';
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 0.6rem;
-  color: var(--accent);
-  opacity: 0.5;
-}
-
-/* Symmetrical title decorations */
-.posts-page .title-block {
-  position: relative;
-}
-
-.posts-page .title-block::before {
-  content: '◆';
-  position: absolute;
-  top: -0.5rem;
-  right: 0;
-  font-size: 0.65rem;
-  color: var(--accent);
-  opacity: 0.5;
-  letter-spacing: 0.1em;
-}
-
-.posts-page .title-block::after {
-  content: '◆';
-  position: absolute;
-  top: -0.5rem;
-  left: 0;
-  font-size: 0.65rem;
-  color: var(--accent);
-  opacity: 0.5;
-  letter-spacing: 0.1em;
-}
-
-/* Drum viewport corner accents */
-.drum-viewport {
-  position: relative;
-}
-
-.drum-viewport::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 20px;
-  height: 20px;
-  border-top: 1px solid var(--accent);
-  border-left: 1px solid var(--accent);
-  opacity: 0.3;
-  pointer-events: none;
-}
-
-.drum-viewport::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  width: 20px;
-  height: 20px;
-  border-bottom: 1px solid var(--accent);
-  border-right: 1px solid var(--accent);
-  opacity: 0.3;
-  pointer-events: none;
-}
-
-/* Additional drum viewport corners for symmetry */
-.drum-viewport .drum-corner-tr,
-.drum-viewport .drum-corner-bl {
-  position: absolute;
-  width: 20px;
-  height: 20px;
-  pointer-events: none;
-  opacity: 0.3;
-}
-
-.drum-viewport .drum-corner-tr {
-  top: 0;
-  right: 0;
-  border-top: 1px solid var(--accent);
-  border-right: 1px solid var(--accent);
-}
-
-.drum-viewport .drum-corner-bl {
-  bottom: 0;
-  left: 0;
-  border-bottom: 1px solid var(--accent);
-  border-left: 1px solid var(--accent);
-}
-
-/* Scale indicator inside drum viewport */
-.scale-indicator {
-  position: absolute;
-  bottom: 0.5rem;
-  right: 0.75rem;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: var(--muted);
-  letter-spacing: 0.15em;
-  opacity: 0.5;
-  pointer-events: none;
-  z-index: 1;
-  /* Keep the scale label legible where it sits above the last row's meta. */
-  background: var(--bg);
-  padding: 0 0.3rem;
-}
-
-/* Hide default scale text since we now use corner accents */
-.scale-text {
-  display: none;
-}
-
-/* Blueprint stamp decoration for archive page */
-.blueprint-stamp {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.2rem;
-  padding: 0.5rem 1.2rem;
-  border: 1px solid var(--border-strong);
-  background: rgba(var(--tint-rgb), 0.03);
-  margin-bottom: var(--spacing-md);
-  position: relative;
-}
-
-.blueprint-stamp::before {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  right: 3px;
-  bottom: 3px;
-  border: 1px dashed var(--border);
-  pointer-events: none;
-}
-
-.stamp-text {
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--fg);
-  letter-spacing: 0.15em;
-  text-shadow: 0 0 12px rgba(var(--tint-rgb), 0.3);
-}
-
-.stamp-sub {
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
-  color: var(--muted);
-  letter-spacing: 0.2em;
-  opacity: 0.7;
-}
-
-/* Bottom plate to balance top stamp */
-.blueprint-plate {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.2rem;
-  padding: 0.4rem 1rem;
-  border: 1px solid var(--border);
-  background: rgba(var(--tint-rgb), 0.02);
-  margin-top: var(--spacing-md);
-  position: relative;
-}
-
-.blueprint-plate::before {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  right: 2px;
-  bottom: 2px;
-  border: 1px dashed var(--border);
-  pointer-events: none;
-  opacity: 0.5;
-}
-
-.plate-text {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--fg);
-  letter-spacing: 0.15em;
-  opacity: 0.8;
-}
-
-.plate-sub {
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: var(--muted);
-  letter-spacing: 0.2em;
-  opacity: 0.6;
-}
-
-/* Compass markers N/S for archive page */
+/* Compass markers N/S (notes page) */
 .compass-marker {
   position: absolute;
+  top: 0.5rem;
+  right: 0.75rem;
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--accent);
@@ -2647,99 +2400,10 @@ body.loaded .description { animation-delay: 0.3s; }
   pointer-events: none;
 }
 
-.compass-marker {
-  top: 0.5rem;
-  right: 0.75rem;
-}
-
 .compass-s {
   top: auto;
   bottom: 0.5rem;
   right: 0.75rem;
-}
-
-/* Symmetrical divider accents */
-.posts-page .divider {
-  position: relative;
-}
-
-.posts-page .divider::before,
-.posts-page .divider::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  width: 30px;
-  height: 1px;
-  background: var(--border-strong);
-  opacity: 0.3;
-}
-
-.posts-page .divider::before {
-  left: 0;
-}
-
-.posts-page .divider::after {
-  right: 0;
-}
-
-/* Search form technical frame */
-.hero-search {
-  position: relative;
-  border: 1px dashed var(--border);
-  padding: 0.75rem 1rem;
-  background: rgba(var(--tint-rgb), 0.01);
-}
-
-.hero-search::before {
-  content: 'QUERY';
-  position: absolute;
-  top: -0.55rem;
-  left: 0.75rem;
-  font-family: var(--font-mono);
-  font-size: 0.55rem;
-  color: var(--muted);
-  letter-spacing: 0.2em;
-  opacity: 0.7;
-  background: var(--bg);
-  padding: 0 0.4rem;
-}
-
-.hero-search::after {
-  content: '►';
-  position: absolute;
-  right: 0.75rem;
-  top: 50%;
-  transform: translateY(-50%);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  color: var(--accent);
-  opacity: 0.35;
-  pointer-events: none;
-}
-
-/* Drum item symmetric hover accent */
-.drum-item {
-  position: relative;
-}
-
-.drum-item::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--accent);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.drum-item:hover::before {
-  opacity: 0.4;
-}
-
-.drum-item.active::before {
-  opacity: 0.7;
 }
 
 /* Search loader for archive page query form */
@@ -3003,7 +2667,7 @@ body.loaded .description { animation-delay: 0.3s; }
 .back-to-top:focus-visible,
 .modal-close:focus-visible,
 .hot-item:focus-visible,
-.drum-item:focus-visible,
+.archive-row:focus-visible,
 .footer-block a:focus-visible,
 .footer-block .field:focus-visible {
   outline: 2px solid var(--accent);
@@ -3214,7 +2878,11 @@ body.lightbox-open {
   .code-copy,
   .toc-progress,
   .drawing-loader,
-  .drawing-loader-inner {
+  .drawing-loader-inner,
+  .archive-row,
+  .archive-row::after,
+  .archive-date::before,
+  .archive-year-chip {
     transition: none !important;
   }
 

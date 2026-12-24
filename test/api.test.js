@@ -177,16 +177,16 @@ test('homepage shows "view all" when more than 12 posts', async () => {
   assert.match(html, /card-title/, 'card titles rendered');
 });
 
-test('/posts archive shows all published posts as a drum list', async () => {
+test('/posts archive lists all published posts grouped by year', async () => {
   const res = await request('GET', '/posts');
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.match(html, /全部图纸|ALL POSTS/, 'archive title rendered');
-  assert.match(html, /drum-viewport/, 'drum viewport rendered');
-  assert.match(html, /drum-item/, 'drum items rendered');
-  assert.match(html, /drum-track/, 'drum track rendered');
-  const itemCount = (html.match(/drum-item/g) || []).length;
-  assert.ok(itemCount >= 3, 'multiple drum items rendered, got ' + itemCount);
+  assert.match(html, /archive-index/, 'archive index rendered');
+  assert.match(html, /class="archive-year"/, 'year sections rendered');
+  assert.match(html, /class="archive-list"/, 'archive list rendered');
+  const itemCount = (html.match(/class="archive-row"/g) || []).length;
+  assert.ok(itemCount >= 3, 'multiple archive rows rendered, got ' + itemCount);
 });
 
 test('notes page and homepage only expose published casual notes', async () => {
