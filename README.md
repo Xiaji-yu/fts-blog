@@ -224,14 +224,35 @@ server {
 
 需要备份的有（都不在 git 里）：
 
+- `config.json`：站点配置
+- `data/`：加密 SQLite 数据库（默认 `data/blog.db`）、session secret
+- `uploads/`：上传的图片
+- 数据库密钥：默认 `~/.config/fts-blog/db.key`，或自定义的 `FTS_DB_KEY` / `FTS_DB_KEY_FILE`
+
+加密数据库与密钥必须**分开保存**，不要放进同一个归档。直接复制正在写入的数据库文件不保证一致，建议先停止服务再备份：
+
 ```bash
-tar czf fts-blog-backup-$(date +%F).tar.gz config.json data uploads
+# 1. 停止写入（进程名以实际 PM2 名称为准）
+pm2 stop blog
+
+# 2. 归档配置、数据库与上传目录；排除所有 .key 文件
+tar czf fts-blog-backup-$(date +%F).tar.gz --exclude='*.key' config.json data uploads
+
+# 3. 确认归档中不包含密钥文件
+if tar tzf fts-blog-backup-$(date +%F).tar.gz | grep -qE '\.key$'; then
+  echo '错误：归档包含密钥文件'; exit 1
+fi
+
+# 4. 把密钥单独备份到另一处安全位置（目录需已存在）
+install -m 600 ~/.config/fts-blog/db.key /path/to/separate-secure-backup/db.key
+
+# 5. 恢复服务
+pm2 start blog
 ```
 
-- `config.json`：站点配置
-- `data/`：加密 SQLite 数据库、session secret
-- `uploads/`：上传的图片
-- 数据库密钥：默认 `~/.config/fts-blog/db.key`，或自定义的 `FTS_DB_KEY_FILE`。密钥必须与数据库备份**分开保存**，不要放进同一个压缩包；详见下方「数据库加密」
+- 使用自定义 `FTS_DB_PATH` 时，把命令中的 `data` 换成实际数据库路径所在的文件或目录；隐式密钥位于 `<数据库路径>.key`，若落在 `data/` 内会被 `--exclude='*.key'` 排除。
+- 使用 `FTS_DB_KEY_FILE` 且密钥文件不以 `.key` 结尾、或位于 `data/` 内时，额外用 `--exclude` 排除实际密钥路径（或把密钥移出 `data/`），并把第 4 步的源路径换成该文件。
+- 详细说明见下方「数据库加密」。
 
 ## ⚙️ 个性化配置
 
@@ -283,10 +304,10 @@ cp config.example.json config.json
 数据库使用 SQLCipher 4 兼容的页面级透明加密（驱动：`better-sqlite3-multiple-ciphers`），密钥为 32 字节（64 位十六进制）。
 
 - **默认密钥**：保存在 `~/.config/fts-blog/db.key`，首次创建数据库时自动生成（父目录 `0700`、密钥文件 `0600`）。设置了 `FTS_DB_PATH` 时，隐式密钥文件位于 `<数据库路径>.key`。
-- **显式密钥**：可用 `FTS_DB_KEY` 直接提供 64 位 hex，或用 `FTS_DB_KEY_FILE` 指定密钥文件。显式指定的值非法或文件缺失时会直接拒绝启动，不会自动生成新密钥。
+- **显式密钥**：可用 `FTS_DB_KEY` 直接提供 64 位 hex，或用 `FTS_DB_KEY_FILE` 指定密钥文件。显式变量存在但值为空/非法、或文件缺失时会直接拒绝启动，不会回退或自动生成新密钥。
 - **旧库迁移**：首次启动检测到旧的明文 SQLite 数据库时，会自动迁移为加密库，校验完整性后原子替换，成功后不保留明文备份；迁移失败时保留原明文库并清理临时文件。
 - **密钥丢失不可恢复**：没有密钥无法解密数据库。已有加密库但隐式密钥缺失时，服务会拒绝启动且不会生成新的 `.key` 文件，避免误覆盖。
-- **备份与保密**：加密数据库与密钥必须分开保存；密钥丢失后备份也无法恢复。不要提交密钥文件（`.gitignore` 已包含 `*.key`）。
+- **备份与保密**：加密数据库与密钥必须分开保存；停服备份（或使用一致性的 SQLite 备份方式）并确认归档中不包含密钥。密钥丢失后备份也无法恢复。不要提交密钥文件（`.gitignore` 已包含 `*.key`）。
 - **手动生成密钥**：`openssl rand -hex 32`
 
 ## 🔐 管理员凭证

@@ -101,3 +101,56 @@ test('an invalid FTS_DB_KEY throws without creating an implicit key file', (t) =
   );
   assert.equal(fs.existsSync(`${dbPath}.key`), false);
 });
+
+test('empty or whitespace explicit key settings fail without falling back or generating keys', (t) => {
+  const dir = tempDir(t);
+  const keyFile = path.join(dir, 'explicit.key');
+  fs.writeFileSync(keyFile, HEX_B);
+  const dbPath = path.join(dir, 'blog.db');
+  const implicitPath = `${dbPath}.key`;
+
+  for (const value of ['', '   ']) {
+    assert.throws(
+      () =>
+        resolveKey({
+          env: { FTS_DB_KEY: value, FTS_DB_KEY_FILE: keyFile, FTS_DB_PATH: dbPath },
+          dbPath,
+          allowGenerate: true,
+        }),
+      /密钥格式错误/
+    );
+    assert.equal(fs.existsSync(implicitPath), false);
+
+    assert.throws(
+      () =>
+        resolveKey({
+          env: { FTS_DB_KEY_FILE: value, FTS_DB_PATH: dbPath },
+          dbPath,
+          allowGenerate: true,
+        }),
+      /FTS_DB_KEY_FILE/
+    );
+    assert.equal(fs.existsSync(implicitPath), false);
+  }
+
+  fs.writeFileSync(implicitPath, HEX_B);
+  assert.throws(
+    () =>
+      resolveKey({
+        env: { FTS_DB_KEY: '', FTS_DB_PATH: dbPath },
+        dbPath,
+        allowGenerate: true,
+      }),
+    /密钥格式错误/
+  );
+  assert.throws(
+    () =>
+      resolveKey({
+        env: { FTS_DB_KEY_FILE: '   ', FTS_DB_PATH: dbPath },
+        dbPath,
+        allowGenerate: true,
+      }),
+    /FTS_DB_KEY_FILE/
+  );
+  assert.equal(fs.readFileSync(implicitPath, 'utf8'), HEX_B);
+});

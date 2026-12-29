@@ -9,9 +9,29 @@ const {
   openExistingEncryptedDatabase,
   migratePlaintextDatabase,
 } = require('../database/crypto');
+const { migrations } = require('../database/migrations');
 
 const KEY = Buffer.from('11'.repeat(32), 'hex');
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1');
+
+function txFor(handle) {
+  const normalize = (params) => params.map((value) => (value === undefined ? null : value));
+  return {
+    exec(sql, params = []) {
+      const stmt = handle.prepare(sql);
+      const columns = stmt.columns().map((column) => column.name);
+      const values = stmt.raw().all(...normalize(params));
+      return values.length ? [{ columns, values }] : [];
+    },
+    run(sql, params = []) {
+      return { changes: handle.prepare(sql).run(...normalize(params)).changes };
+    },
+  };
+}
+
+function migrationByVersion(version) {
+  return migrations.find((migration) => migration.version === version);
+}
 
 function tempDbPath(t) {
   const root = path.join(__dirname, '.tmp');
@@ -107,6 +127,138 @@ test('migratePlaintextDatabase encrypts the file and preserves schema, data, ind
     assert.deepEqual(db.prepare('PRAGMA integrity_check').all(), [{ integrity_check: 'ok' }]);
   } finally {
     db.close();
+  }
+});
+
+test('migratePlaintextDatabase preserves AUTOINCREMENT history after deleting the highest ID or all rows', (t) => {
+  const dbPath = tempDbPath(t);
+  const plain = new Database(dbPath);
+  try {
+    plain.exec(`
+      CREATE TABLE posts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT);
+      CREATE TABLE emptied_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT);
+      INSERT INTO posts (title) VALUES ('first'), ('second'), ('third');
+      DELETE FROM posts WHERE id = 3;
+      INSERT INTO emptied_posts (title) VALUES ('only');
+      DELETE FROM emptied_posts;
+    `);
+    assert.deepEqual(
+      plain.prepare('SELECT name, seq FROM sqlite_sequence ORDER BY name').all(),
+      [
+        { name: 'emptied_posts', seq: 1 },
+        { name: 'posts', seq: 3 },
+      ]
+    );
+  } finally {
+    plain.close();
+  }
+
+  migratePlaintextDatabase(dbPath, KEY);
+
+  const encrypted = openExistingEncryptedDatabase(dbPath, KEY);
+  try {
+    encrypted.prepare('INSERT INTO posts (title) VALUES (?)').run('after-migration');
+    assert.equal(
+      encrypted.prepare('SELECT id FROM posts WHERE title = ?').get('after-migration').id,
+      4
+    );
+
+    encrypted.prepare('INSERT INTO emptied_posts (title) VALUES (?)').run('after-migration');
+    assert.equal(
+      encrypted.prepare('SELECT id FROM emptied_posts WHERE title = ?').get('after-migration').id,
+      2
+    );
+  } finally {
+    encrypted.close();
+  }
+});
+
+test('migrating a v2 plaintext database with post_tags data allows the v3-v5 schema upgrades', (t) => {
+  const dbPath = tempDbPath(t);
+  const plain = new Database(dbPath);
+  try {
+    const tx = txFor(plain);
+    plain.exec(`
+      CREATE TABLE schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    plain.exec('BEGIN');
+    migrationByVersion(1).up(tx);
+    migrationByVersion(2).up(tx);
+    tx.run('INSERT INTO schema_migrations (version, name) VALUES (?, ?), (?, ?)', [
+      1,
+      'create initial schema',
+      2,
+      'add view_count to posts',
+    ]);
+    tx.run('INSERT INTO posts (title, slug, content) VALUES (?, ?, ?)', [
+      '有关联标签的文章',
+      'linked-post',
+      '正文',
+    ]);
+    tx.run('INSERT INTO tags (name) VALUES (?)', ['tag-a']);
+    tx.run('INSERT INTO post_tags (post_id, tag_id) VALUES (?, ?)', [1, 1]);
+    plain.exec('COMMIT');
+  } finally {
+    plain.close();
+  }
+
+  migratePlaintextDatabase(dbPath, KEY);
+
+  const encrypted = openExistingEncryptedDatabase(dbPath, KEY);
+  try {
+    assert.equal(encrypted.pragma('foreign_keys', { simple: true }), 0);
+    const tx = txFor(encrypted);
+    encrypted.exec('BEGIN IMMEDIATE');
+    try {
+      for (const version of [3, 4, 5]) {
+        migrationByVersion(version).up(tx);
+      }
+      encrypted.exec('COMMIT');
+    } catch (err) {
+      try {
+        encrypted.exec('ROLLBACK');
+      } catch {}
+      throw err;
+    }
+
+    assert.deepEqual(
+      encrypted.prepare('SELECT title, category, is_private FROM posts WHERE id = 1').get(),
+      { title: '有关联标签的文章', category: 'article', is_private: 0 }
+    );
+    assert.deepEqual(encrypted.prepare('SELECT post_id, tag_id FROM post_tags').all(), [
+      { post_id: 1, tag_id: 1 },
+    ]);
+  } finally {
+    encrypted.close();
+  }
+});
+
+test('migratePlaintextDatabase preserves 64-bit integers beyond JavaScript safe integer range', (t) => {
+  const dbPath = tempDbPath(t);
+  const plain = new Database(dbPath);
+  try {
+    plain.exec(`
+      CREATE TABLE big_numbers (id INTEGER PRIMARY KEY AUTOINCREMENT, value INTEGER NOT NULL);
+      INSERT INTO big_numbers (value) VALUES (9007199254740993);
+    `);
+  } finally {
+    plain.close();
+  }
+
+  migratePlaintextDatabase(dbPath, KEY);
+
+  const encrypted = openExistingEncryptedDatabase(dbPath, KEY);
+  try {
+    assert.deepEqual(
+      encrypted.prepare('SELECT CAST(id AS TEXT) AS id, CAST(value AS TEXT) AS value FROM big_numbers').all(),
+      [{ id: '1', value: '9007199254740993' }]
+    );
+  } finally {
+    encrypted.close();
   }
 });
 

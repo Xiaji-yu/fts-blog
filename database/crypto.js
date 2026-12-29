@@ -22,6 +22,19 @@ function applyEncryption(handle, key) {
   handle.pragma("cipher='sqlcipher'");
   handle.pragma('legacy=4');
   handle.key(key);
+  // Match sql.js's default so legacy schema migrations (which rebuild tables
+  // referenced by foreign keys) keep working on existing databases.
+  handle.pragma('foreign_keys = OFF');
+}
+
+function hasSequenceTable(handle) {
+  return Boolean(
+    handle
+      .prepare(
+        "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'"
+      )
+      .get()
+  );
 }
 
 function integrityCheck(handle) {
@@ -105,12 +118,34 @@ function migratePlaintextDatabase(dbPath, key) {
 
         const columnList = columns.map(quoteIdentifier).join(', ');
         const placeholders = columns.map(() => '?').join(', ');
-        const select = src.prepare(`SELECT ${columnList} FROM ${quotedTable}`).raw();
+        const select = src
+          .prepare(`SELECT ${columnList} FROM ${quotedTable}`)
+          .raw()
+          .safeIntegers(true);
         const insert = dest.prepare(
           `INSERT INTO ${quotedTable} (${columnList}) VALUES (${placeholders})`
         );
         for (const row of select.iterate()) {
           insert.run(...row);
+        }
+      }
+
+      if (hasSequenceTable(src) && hasSequenceTable(dest)) {
+        const sequenceRows = src
+          .prepare('SELECT name, seq FROM sqlite_sequence')
+          .raw()
+          .safeIntegers(true)
+          .all();
+        const updateSequence = dest.prepare(
+          'UPDATE sqlite_sequence SET seq = ? WHERE name = ?'
+        );
+        const insertSequence = dest.prepare(
+          'INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)'
+        );
+        for (const [name, seq] of sequenceRows) {
+          if (updateSequence.run(seq, name).changes === 0) {
+            insertSequence.run(name, seq);
+          }
         }
       }
       dest.exec('COMMIT');

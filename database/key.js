@@ -39,7 +39,7 @@ function readKeyFile(keyPath) {
 }
 
 function resolveKey({ env = process.env, dbPath, allowGenerate = false } = {}) {
-  if (env.FTS_DB_KEY) {
+  if (env.FTS_DB_KEY !== undefined) {
     return {
       key: parseKeyHex(env.FTS_DB_KEY),
       source: 'env',
@@ -48,8 +48,11 @@ function resolveKey({ env = process.env, dbPath, allowGenerate = false } = {}) {
     };
   }
 
-  if (env.FTS_DB_KEY_FILE) {
-    return readKeyFile(path.resolve(env.FTS_DB_KEY_FILE));
+  if (env.FTS_DB_KEY_FILE !== undefined) {
+    if (typeof env.FTS_DB_KEY_FILE !== 'string' || env.FTS_DB_KEY_FILE.trim() === '') {
+      throw new Error('FTS_DB_KEY_FILE 不能为空');
+    }
+    return readKeyFile(path.resolve(env.FTS_DB_KEY_FILE.trim()));
   }
 
   const implicitPath = env.FTS_DB_PATH
