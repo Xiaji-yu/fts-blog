@@ -374,7 +374,12 @@ session 中保存：
    - 编辑器可保存 `is_private`（API `POST/PUT`、MCP create/update）；`PUT /api/posts/:id` 不传 `is_private` 时保留原值，显式 `false` 才取消私密；dashboard 显示 PRIVATE 且有分享入口。
    - 分享管理页展示一次性链接的响应带 `Cache-Control: no-store`。
    - 分享页与操作需要登录和 CSRF；创建非法过期时间/次数被拒绝。
-6. 安全头：
+6. MCP：
+   - MCP 的 `list_posts` 默认返回公开+私密+草稿，`visibility` 过滤正确；`get_post` 能按 slug 读取私密/草稿文章；`get_post_by_id` 返回 `is_private`；`list_tags`/`stats` 及资源均为管理员视图（含私密统计 `privateCount`）。
+   - 写 token 的 `create_post`/`update_post` 能创建、修改私密文章，`update_post` 未传 `is_private` 保留原值、显式 `false` 取消私密；`delete_post`/`restore_post` 对私密文章生效。
+   - 只读 token 可以读取私密文章，但调用任一写工具仍被拒绝。
+   - MCP 公开读取（如 `/api/posts`）仍不泄露私密文章，避免管理员视图与公开面混淆。
+7. 安全头：
    - `/s/*`（重定向、失效页）和私密 `/post/:id`（锁屏/解锁）包含 no-store、no-referrer、X-Robots-Tag。
    - 公共页面现有“不创建 session”测试仍通过；只有锁屏页/unlock/分享兑换允许创建 session。
 
@@ -391,4 +396,5 @@ session 中保存：
 - 分享链接首次成功打开计一次；15 分钟内刷新/翻页不重复计次；超过 15 分钟后重新上锁，要再看需重开链接或输通用密码。
 - superadmin 能设置/修改/清除通用密码；普通管理员无权限；通用密码解锁不扣分享次数。
 - 所有公开读取路径都不泄露私密文章；解锁前拿不到文章内容/标题/摘要。
+- MCP 密钥只能由 superadmin 创建/禁用；持有有效 MCP token 时可按管理员视图对私密文章增删改查（只读 token 不能写）。
 - 迁移幂等，旧数据继续正常公开显示；现有测试通过，新增测试覆盖上述行为。
