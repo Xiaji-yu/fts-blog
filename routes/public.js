@@ -6,6 +6,10 @@ const db = require('../database/db');
 const cache = require('../lib/cache');
 const viewCounter = require('../lib/viewCounter');
 const statsService = require('../services/stats');
+const privateAccess = require('../lib/privateAccess');
+const privateShares = require('../services/privateShares');
+const { generateToken, csrfProtect } = require('../middleware/csrf');
+const { unlockLimiter } = require('../middleware/rateLimit');
 const { CATEGORY_ARTICLE, CATEGORY_NOTE, normalizeCategory } = require('../lib/categories');
 
 // Absolute site base URL is computed per request (res.locals.baseUrl, set in
@@ -21,7 +25,7 @@ async function fetchPublishedPosts({ tag, limit, offset, search, category }) {
     FROM posts p
     LEFT JOIN post_tags pt ON p.id = pt.post_id
     LEFT JOIN tags t ON pt.tag_id = t.id
-    WHERE p.published = 1 AND p.deleted_at IS NULL
+    WHERE p.published = 1 AND p.deleted_at IS NULL AND p.is_private = 0
   `;
   const params = [];
 
@@ -80,7 +84,7 @@ async function fetchHotPosts(limit = 3) {
   const result = await db.exec(
     `SELECT id, title, view_count
      FROM posts
-     WHERE published = 1 AND deleted_at IS NULL
+     WHERE published = 1 AND deleted_at IS NULL AND is_private = 0
      ORDER BY view_count DESC, created_at DESC, id DESC
      LIMIT ?`,
     [limit]
@@ -94,7 +98,7 @@ async function fetchHotPosts(limit = 3) {
 }
 
 async function countPublished({ tag, search, category }) {
-  let sql = 'SELECT COUNT(*) FROM posts p WHERE p.published = 1 AND p.deleted_at IS NULL';
+  let sql = 'SELECT COUNT(*) FROM posts p WHERE p.published = 1 AND p.deleted_at IS NULL AND p.is_private = 0';
   const params = [];
   if (category !== undefined && category !== null && category !== '') {
     sql += ' AND p.category = ?';
@@ -200,6 +204,37 @@ router.get('/posts', async (req, res) => {
   }
 });
 
+function setPrivateHeaders(res) {
+  res.set('Cache-Control', 'no-store');
+  res.set('Pragma', 'no-cache');
+  res.set('Referrer-Policy', 'no-referrer');
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+}
+
+function renderLocked(res, { postId, error = null, universalEnabled = false, status = 403 }) {
+  res.locals.csrfToken = generateToken(res.req);
+  return res.status(status).render('private-locked', {
+    title: '私密图纸 · Private Drawing',
+    postId,
+    error,
+    universalEnabled,
+    blueprint: config.features.blueprint,
+    nMark: config.features.nMark,
+    noSplash: true,
+    headExtra: '<meta name="robots" content="noindex, nofollow">'
+  });
+}
+
+function renderShareInvalid(res) {
+  return res.status(404).render('share-invalid', {
+    title: '分享链接无效 · Invalid Share Link',
+    blueprint: config.features.blueprint,
+    nMark: config.features.nMark,
+    noSplash: true,
+    headExtra: '<meta name="robots" content="noindex, nofollow">'
+  });
+}
+
 // GET /post/:id - Single post page
 router.get('/post/:id', async (req, res) => {
   try {
@@ -214,6 +249,15 @@ router.get('/post/:id', async (req, res) => {
     }
 
     const row = result[0].values[0];
+    const postId = row[0];
+    const isPrivate = Number(row[14] || 0) === 1;
+    if (isPrivate) setPrivateHeaders(res);
+
+    if (isPrivate && !privateAccess.refreshArticleAccess(req, postId)) {
+      const universalEnabled = await privateShares.hasUniversalPassword();
+      return renderLocked(res, { postId, universalEnabled });
+    }
+
     const tagsResult = await db.exec(
       'SELECT t.name FROM tags t JOIN post_tags pt ON t.id = pt.tag_id WHERE pt.post_id = ?',
       [row[0]]
@@ -225,26 +269,31 @@ router.get('/post/:id', async (req, res) => {
     const readTime = Math.max(1, Math.ceil(wordCount / (config.site.readingTimeCharsPerMinute || 200)));
 
     // View counter (debounced, batched — not a full-file write per view)
-    viewCounter.increment(row[0]);
+    viewCounter.increment(postId);
 
-    // Previous / next navigation stays within the same content category.
+    // Previous / next navigation stays within the same content category and
+    // never points at private posts. Private posts hide navigation entirely.
     const category = row[13] !== undefined ? row[13] : CATEGORY_ARTICLE;
-    const prevResult = await db.exec(
-      `SELECT id, title FROM posts
-       WHERE published = 1 AND deleted_at IS NULL AND category = ?
-         AND (created_at < ? OR (created_at = ? AND id < ?))
-       ORDER BY created_at DESC, id DESC LIMIT 1`,
-      [category, row[8], row[8], row[0]]
-    );
-    const nextResult = await db.exec(
-      `SELECT id, title FROM posts
-       WHERE published = 1 AND deleted_at IS NULL AND category = ?
-         AND (created_at > ? OR (created_at = ? AND id > ?))
-       ORDER BY created_at ASC, id ASC LIMIT 1`,
-      [category, row[8], row[8], row[0]]
-    );
-    const prevPost = prevResult.length > 0 ? { id: prevResult[0].values[0][0], title: prevResult[0].values[0][1] } : null;
-    const nextPost = nextResult.length > 0 ? { id: nextResult[0].values[0][0], title: nextResult[0].values[0][1] } : null;
+    let prevPost = null;
+    let nextPost = null;
+    if (!isPrivate) {
+      const prevResult = await db.exec(
+        `SELECT id, title FROM posts
+         WHERE published = 1 AND deleted_at IS NULL AND is_private = 0 AND category = ?
+           AND (created_at < ? OR (created_at = ? AND id < ?))
+         ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [category, row[8], row[8], postId]
+      );
+      const nextResult = await db.exec(
+        `SELECT id, title FROM posts
+         WHERE published = 1 AND deleted_at IS NULL AND is_private = 0 AND category = ?
+           AND (created_at > ? OR (created_at = ? AND id > ?))
+         ORDER BY created_at ASC, id ASC LIMIT 1`,
+        [category, row[8], row[8], postId]
+      );
+      prevPost = prevResult.length > 0 ? { id: prevResult[0].values[0][0], title: prevResult[0].values[0][1] } : null;
+      nextPost = nextResult.length > 0 ? { id: nextResult[0].values[0][0], title: nextResult[0].values[0][1] } : null;
+    }
 
     res.render('post', {
       title: row[1],
@@ -261,6 +310,7 @@ router.get('/post/:id', async (req, res) => {
         view_count: row[10] !== undefined ? row[10] : 0,
         tags
       },
+      isPrivate,
       readTime,
       prevPost,
       nextPost,
@@ -269,6 +319,68 @@ router.get('/post/:id', async (req, res) => {
     });
   } catch (err) {
     console.error('Post page error:', err);
+    res.status(500).send('Server error');
+  }
+});
+
+// GET /s/:code?token=... - Redeem a private share link
+router.get('/s/:code', async (req, res) => {
+  setPrivateHeaders(res);
+  try {
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const result = await privateShares.redeemShare({
+      code: req.params.code,
+      token,
+      isUnlocked: (postId) => privateAccess.isArticleUnlocked(req, postId)
+    });
+    if (!result.ok) return renderShareInvalid(res);
+    if (result.charged) privateAccess.grantPostUnlock(req, result.postId);
+    return res.redirect(303, '/post/' + result.postId);
+  } catch (err) {
+    console.error('Share redeem error:', err);
+    return renderShareInvalid(res);
+  }
+});
+
+// POST /private/unlock - Unlock private articles with the universal password
+router.post('/private/unlock', unlockLimiter, csrfProtect, async (req, res) => {
+  setPrivateHeaders(res);
+  try {
+    const postId = parseInt(req.body.postId, 10);
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    if (!Number.isInteger(postId) || postId <= 0) {
+      return res.status(404).render('404', {
+        title: config.errors['404'].title,
+        blueprint: config.features.blueprint,
+        nMark: config.features.nMark
+      });
+    }
+    const exists = await db.exec(
+      'SELECT id FROM posts WHERE id = ? AND published = 1 AND is_private = 1 AND deleted_at IS NULL',
+      [postId]
+    );
+    if (!exists.length || !exists[0].values.length) {
+      return res.status(404).render('404', {
+        title: config.errors['404'].title,
+        blueprint: config.features.blueprint,
+        nMark: config.features.nMark
+      });
+    }
+
+    const ok = await privateShares.verifyUniversalPassword(password);
+    if (!ok) {
+      const universalEnabled = await privateShares.hasUniversalPassword();
+      return renderLocked(res, {
+        postId,
+        error: '密码错误或未启用通用密码 · Invalid password',
+        universalEnabled
+      });
+    }
+
+    privateAccess.grantMasterUnlock(req);
+    return res.redirect(303, '/post/' + postId);
+  } catch (err) {
+    console.error('Private unlock error:', err);
     res.status(500).send('Server error');
   }
 });
@@ -306,7 +418,7 @@ router.get('/tags', async (req, res) => {
         `SELECT t.name, COUNT(pt.post_id) as post_count
          FROM tags t
          LEFT JOIN post_tags pt ON t.id = pt.tag_id
-         LEFT JOIN posts p ON pt.post_id = p.id AND p.published = 1 AND p.deleted_at IS NULL
+         LEFT JOIN posts p ON pt.post_id = p.id AND p.published = 1 AND p.deleted_at IS NULL AND p.is_private = 0
          WHERE p.id IS NOT NULL
          GROUP BY t.id
          ORDER BY post_count DESC, t.name`
@@ -399,7 +511,7 @@ router.get('/random', async (req, res) => {
       return res.status(400).send('Invalid category');
     }
     const result = await db.exec(
-      `SELECT id FROM posts WHERE published = 1 AND deleted_at IS NULL
+      `SELECT id FROM posts WHERE published = 1 AND deleted_at IS NULL AND is_private = 0
        ${category ? 'AND category = ?' : ''} ORDER BY RANDOM() LIMIT 1`,
       category ? [category] : []
     );

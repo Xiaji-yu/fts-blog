@@ -62,13 +62,13 @@ router.post('/login', loginLimiter, async (req, res) => {
       return renderError('Username and password required');
     }
 
-    const result = await db.exec('SELECT id, password_hash FROM users WHERE username = ?', [username]);
+    const result = await db.exec('SELECT id, password_hash, role FROM users WHERE username = ?', [username]);
 
     if (result.length === 0 || result[0].values.length === 0) {
       return renderError('Invalid credentials');
     }
 
-    const [userId, passwordHash] = result[0].values[0];
+    const [userId, passwordHash, role] = result[0].values[0];
     const valid = await bcrypt.compare(password, passwordHash);
 
     if (!valid) {
@@ -82,6 +82,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     });
     req.session.userId = userId;
     req.session.username = username;
+    req.session.role = role || 'admin';
     generateToken(req);
 
     res.redirect('/admin');

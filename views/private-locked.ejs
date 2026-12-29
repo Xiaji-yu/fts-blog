@@ -1,0 +1,39 @@
+<%- include('partials/header', { title: title, noSplash: true, headExtra: headExtra }) %>
+
+<div class="title-block" style="padding-top: 0;">
+  <h1 class="main-title">私密图纸</h1>
+  <p class="sub-title-en">PRIVATE DRAWING · LOCKED</p>
+</div>
+
+<hr class="divider">
+
+<div class="description" style="max-width: 520px; margin: 0 auto; text-align: left;">
+  <p>此内容为私密文章，需要密码才能查看。</p>
+  <p style="color: var(--muted); font-size: 0.85rem;">This drawing is private. Enter the access password to continue.</p>
+
+  <% if (error) { %>
+  <p style="color: #c0392b; margin-top: 1rem;"><%= error %></p>
+  <% } %>
+
+  <% if (universalEnabled) { %>
+  <form method="POST" action="/private/unlock" style="margin-top: var(--spacing-md);">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="postId" value="<%= postId %>">
+    <div class="form-group">
+      <label class="form-label" for="private-password">访问密码 · PASSWORD</label>
+      <input type="password" id="private-password" name="password" class="form-input" required autocomplete="off" autofocus>
+    </div>
+    <div class="admin-btn-group" style="margin-top: var(--spacing-md);">
+      <button type="submit" class="btn">解锁 · UNLOCK</button>
+      <a href="/" class="btn btn-outline">← 返回首页 · HOME</a>
+    </div>
+  </form>
+  <% } else { %>
+  <p style="margin-top: var(--spacing-md); color: var(--muted);">管理员尚未启用通用密码，请通过分享链接访问。</p>
+  <div class="text-center mt-lg">
+    <a href="/" class="btn btn-outline">← 返回首页 · HOME</a>
+  </div>
+  <% } %>
+</div>
+
+<%- include('partials/footer') %>
