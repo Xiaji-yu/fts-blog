@@ -20,7 +20,7 @@ async function ensureAdminUser() {
 
     const randomPassword = (config.auth.defaultPasswordPrefix || 'admin') + '-' + crypto.randomBytes(6).toString('hex');
     const hash = await bcrypt.hash(randomPassword, config.auth.bcryptRounds || 10);
-    tx.run('INSERT INTO users (username, password_hash) VALUES (?, ?)', [username, hash]);
+    tx.run("INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'superadmin')", [username, hash]);
     console.log(`✓ Admin user created (username: ${username}, password: ${randomPassword})`);
     console.log('⚠ 请妥善保管此密码，登录后请立即修改');
     return { created: true, password: randomPassword };
