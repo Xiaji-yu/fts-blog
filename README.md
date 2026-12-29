@@ -19,7 +19,7 @@
 
 ## 📦 环境要求
 
-- Node.js **>= 20.19.0**（见 `package.json` 的 `engines`）
+- Node.js **>= 22**（见 `package.json` 的 `engines`）
 - npm
 - 生产环境建议使用 PM2 托管
 - 可选：Nginx / Caddy 等反向代理
@@ -222,15 +222,16 @@ server {
 
 ### 备份
 
-需要备份的只有三处（都不在 git 里）：
+需要备份的有（都不在 git 里）：
 
 ```bash
 tar czf fts-blog-backup-$(date +%F).tar.gz config.json data uploads
 ```
 
 - `config.json`：站点配置
-- `data/`：SQLite 数据库、session secret
+- `data/`：加密 SQLite 数据库、session secret
 - `uploads/`：上传的图片
+- 数据库密钥：默认 `~/.config/fts-blog/db.key`，或自定义的 `FTS_DB_KEY_FILE`。密钥必须与数据库备份**分开保存**，不要放进同一个压缩包；详见下方「数据库加密」
 
 ## ⚙️ 个性化配置
 
@@ -274,6 +275,19 @@ cp config.example.json config.json
 | `SESSION_SECRET` | 自动生成到 `data/.session-secret` | 会话签名密钥，跨重启保持登录态 |
 | `NODE_ENV` | `production`（ecosystem） | 生产环境会启用 Secure cookie 等行为 |
 | `FTS_DB_PATH` | `config.database.path` | 覆盖数据库文件路径（测试也用它隔离临时库） |
+| `FTS_DB_KEY` | 自动密钥文件 | 数据库密钥（64 位 hex），优先级最高；不会打印到日志 |
+| `FTS_DB_KEY_FILE` | 未设置（使用隐式密钥路径） | 密钥文件路径（内容为 64 位 hex）；显式指定但文件缺失会启动失败 |
+
+## 🔐 数据库加密
+
+数据库使用 SQLCipher 4 兼容的页面级透明加密（驱动：`better-sqlite3-multiple-ciphers`），密钥为 32 字节（64 位十六进制）。
+
+- **默认密钥**：保存在 `~/.config/fts-blog/db.key`，首次创建数据库时自动生成（父目录 `0700`、密钥文件 `0600`）。设置了 `FTS_DB_PATH` 时，隐式密钥文件位于 `<数据库路径>.key`。
+- **显式密钥**：可用 `FTS_DB_KEY` 直接提供 64 位 hex，或用 `FTS_DB_KEY_FILE` 指定密钥文件。显式指定的值非法或文件缺失时会直接拒绝启动，不会自动生成新密钥。
+- **旧库迁移**：首次启动检测到旧的明文 SQLite 数据库时，会自动迁移为加密库，校验完整性后原子替换，成功后不保留明文备份；迁移失败时保留原明文库并清理临时文件。
+- **密钥丢失不可恢复**：没有密钥无法解密数据库。已有加密库但隐式密钥缺失时，服务会拒绝启动且不会生成新的 `.key` 文件，避免误覆盖。
+- **备份与保密**：加密数据库与密钥必须分开保存；密钥丢失后备份也无法恢复。不要提交密钥文件（`.gitignore` 已包含 `*.key`）。
+- **手动生成密钥**：`openssl rand -hex 32`
 
 ## 🔐 管理员凭证
 
@@ -560,7 +574,7 @@ python3 scripts/build-font.py --prune  # 顺便清理旧分片
 ## 🛠 技术栈
 
 - **后端**：Node.js + Express
-- **数据库**：SQLite (sql.js)，统一数据访问层 `database/db.js`（串行写 + 事务回滚）
+- **数据库**：SQLite（SQLCipher 页面级加密，`better-sqlite3-multiple-ciphers`），密钥管理 `database/key.js`，连接与明文迁移 `database/crypto.js`，统一数据访问层 `database/db.js`（串行操作 + 事务回滚）
 - **迁移**：顺序迁移 `database/migrations.js`（`schema_migrations` 表）
 - **前端**：HTML/CSS/JS + EJS 模板，无常规构建步骤（字体分片为预生成产物）
 - **认证**：bcrypt + express-session + CSRF + 登录限流
@@ -580,7 +594,9 @@ fts-blog/
 ├── config/
 │   └── loader.js              # 配置加载器（内置默认值 + 深度合并）
 ├── database/
-│   ├── db.js                  # 统一数据访问层（单例 + 串行写 + 事务）
+│   ├── db.js                  # 统一数据访问层（加密连接 + 串行操作 + 事务）
+│   ├── key.js                 # 数据库密钥解析/生成（FTS_DB_KEY / 密钥文件）
+│   ├── crypto.js              # SQLCipher 加密连接、文件检查与明文库迁移
 │   ├── migrations.js          # 顺序数据库迁移
 │   ├── init.js                # 初始化：迁移 + 管理员 + 种子数据
 │   └── seed.js                # 示例文章种子
@@ -637,7 +653,7 @@ fts-blog/
 │       ├── header.ejs         # 头部（主题、OG/RSS/CSRF meta、高亮样式）
 │       └── footer.ejs         # 底部（备案 + 标签/搜索/RSS 链接）
 ├── uploads/                   # 图片上传目录（不提交）
-├── data/                      # SQLite 数据库 + session secret（不提交）
+├── data/                      # SQLCipher 加密数据库 + session secret（不提交）
 ├── 经验/                       # Obsidian 笔记源目录
 ├── examples/                  # 导入示例文件
 └── test/                      # node:test 自动化测试
@@ -650,7 +666,9 @@ npm test
 ```
 
 - `test/obsidian.test.js` — frontmatter 解析与 Obsidian 语法转换
-- `test/db.test.js` — 数据层（迁移幂等、读写、事务回滚/提交）
+- `test/db.test.js` — 数据层（迁移幂等、读写、事务回滚/提交、密文落盘）
+- `test/db-key.test.js` — 密钥解析、优先级、自动生成与权限检查
+- `test/db-crypto.test.js` — 加密连接、明文迁移、错误密钥与迁移失败保护
 - `test/api.test.js` — 端到端（登录、CSRF、文章 CRUD、RSS、搜索、限流、健康检查）
 - `test/posts-soft-delete.test.js` — 软删除、恢复、slug 复用、回收站清理
 - `test/mcp.test.js` — MCP 认证、协议、工具、resources/prompts、审计、限流

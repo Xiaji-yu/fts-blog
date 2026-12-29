@@ -11,7 +11,7 @@ const samplePosts = [
     title_en: 'Building an Engineering Blueprint Blog System',
     slug: 'building-blueprint-blog',
     excerpt: '探索如何将工程图纸美学融入现代Web设计，创建具有技术感的博客界面。',
-    content: '## 设计理念\n\n这个博客系统的设计灵感来源于**工程蓝图**和**技术图纸**。\n\n### 核心特征\n\n1. **Monochrome 配色** - 黑白为主的色彩系统\n2. **技术规格块** - 模拟工程图纸中的元数据标注\n3. **罗盘标记** - 右上角的 "N" 罗盘指示器\n4. **质检印章** - 带有红色边框的认证标记\n\n### 技术栈\n\n- **后端**: Node.js + Express\n- **数据库**: SQLite (sql.js)\n- **前端**: 纯 HTML/CSS/JS + EJS 模板\n- **认证**: bcrypt + express-session',
+    content: '## 设计理念\n\n这个博客系统的设计灵感来源于**工程蓝图**和**技术图纸**。\n\n### 核心特征\n\n1. **Monochrome 配色** - 黑白为主的色彩系统\n2. **技术规格块** - 模拟工程图纸中的元数据标注\n3. **罗盘标记** - 右上角的 "N" 罗盘指示器\n4. **质检印章** - 带有红色边框的认证标记\n\n### 技术栈\n\n- **后端**: Node.js + Express\n- **数据库**: SQLite (SQLCipher 加密)\n- **前端**: 纯 HTML/CSS/JS + EJS 模板\n- **认证**: bcrypt + express-session',
     tags: ['设计', '前端', 'CSS']
   },
   {
