@@ -20,6 +20,7 @@
 - 超过 15 分钟未活动后自动重新上锁；再次访问 `/post/:id` 需重新解锁。
 - superadmin 可设置、修改、关闭一个通用私密密码；在锁屏页手动输入后 15 分钟内可访问任意私密文章，不消耗任何分享次数，也不出现在 URL 中。
 - 普通管理员可以管理文章、生成分享链接，但看不到也改不了通用密码。
+- MCP 的密钥（token）只能由 superadmin 创建、配置和撤销；所有 MCP 密钥视为 superadmin 权限，MCP 工具可以对私密文章做增删改查（只读 token 仍保持只读）。
 - 私密文章在解锁前只返回通用锁屏页，不泄露标题、正文、摘要、标签或相邻文章。
 - 不改变现有草稿/已发布语义：`published=0` 仍是草稿，只有 `published=1 AND is_private=1` 才是可分享的私密文章。
 
@@ -28,7 +29,7 @@
 - 不做正文的数据库级别加密。
 - 不做用户管理后台（创建/停用普通管理员）；只实现角色区分和权限校验。
 - 不保护 `/uploads` 下已上传的静态图片：它们仍然是公开静态资源，知道 URL 即可访问。
-- 不提供“分享链接管理/兑换”的 REST API 或 MCP 工具；分享管理只通过管理后台页面。
+- 不提供“分享链接管理/兑换”的 REST API 或 MCP 工具；分享管理只通过管理后台页面。MCP 可以管理文章本身（包括私密文章），但不管理分享链接或通用密码。
 - 不保证用户离开页面瞬间就收回已加载到浏览器里的内容；重新上锁在服务端下一次请求时生效。
 - 不做多设备绑定、下载控制或防止截图。
 
@@ -128,8 +129,10 @@ CREATE TABLE IF NOT EXISTS settings (
 - 新增 `requireSuperadmin` 中间件：仅 `req.session.role === 'superadmin'` 放行；HTML 请求返回 403 页面/文本，API/JSON 请求返回 403 JSON。缺失 role 的旧 session 视为非 superadmin（重新登录即可）。
 - 页面与接口：
   - `/admin/settings` 及其提交路由只对 superadmin 开放；普通管理员访问返回 403。
-  - 管理后台导航中的“安全设置/通用密码”链接仅 superadmin 可见。
+  - 整个 MCP 管理入口只对 superadmin 开放：`GET /admin/mcp`、`POST /admin/mcp/settings`、`POST /admin/mcp/tokens`、`POST /admin/mcp/tokens/revoke-all`、`POST /admin/mcp/tokens/:id/revoke` 均需 superadmin（访问页面用 superadmin 视图中间件/等价校验，非 superadmin 返回 403；API/JSON 返回 403 JSON）。
+  - 管理后台导航中的“安全设置/通用密码”和“MCP”链接仅 superadmin 可见。
   - 文章编辑、分享管理对所有已登录管理员开放。
+- MCP 侧权限：由于 MCP 密钥只能由 superadmin 创建、启用/配置和禁用，持有有效 MCP 密钥即按 superadmin 权限处理（不再做逐用户/归属校验）；`readonly` 的 token 仍只能调用读工具，不能调用 `WRITE_TOOLS` 中的写工具。MCP 的读权限不再套用公开面过滤：可以读取私密文章和草稿。
 - 本版本不提供创建/管理普通管理员的界面；角色字段为后续扩展保留。
 
 ## 8. 会话解锁规则
@@ -248,15 +251,41 @@ session 中保存：
   - 浏览量：私密文章解锁后渲染可照常通过 `viewCounter.increment` 计数；公开统计里的 `view_total` 已排除私密文章。
 - `services/stats.js`
   - `getSiteStats` 中所有公开统计（post_count、tag_count、view_total、char_total、note_count、last_updated）增加 `is_private = 0`；草稿/回收站计数保持现有语义即可（或同样排除私密草稿，避免公开统计暗示私密文章数量；至少不能包含私密文章正文/浏览量）。
+  - 为 MCP 提供管理员视图统计（例如单独函数或参数）：计入所有活跃文章（含私密、草稿）并额外返回私密文章数量 `privateCount`；公共页面继续使用过滤私密后的公开统计。
 - `routes/api.js`
   - 公开 `GET /api/posts`、`GET /api/posts/:slug` 通过 service 自动过滤；如有直接 SQL 一并加过滤。
   - 管理员接口 `GET /api/posts/id/:id`、`POST /api/posts`、`PUT /api/posts/:id` 支持/返回 `is_private`；管理员列表/回收站仍可看到私密文章。
   - 标签相关公开接口使用过滤后的 `listTags`。
-- `mcp/server.js`
-  - `list_posts`、`get_post`、`list_tags`、`stats`、资源读取依赖 service 自动过滤公开面。
+- `mcp/server.js`（MCP 权限等同 superadmin，详见 11.1 节）
+  - `list_posts`、`get_post`、`get_post_by_id`、`list_tags`、`stats`、资源读取都使用管理员视图，能返回私密文章（以及草稿；回收站由 `includeDeleted`/回收站工具处理）。
   - `get_post_by_id` 保持管理员权限并返回 `is_private`。
-  - `create_post` / `update_post` 输入 schema 增加可选 `is_private`；`update_post` 的 read-merge-write 合并该字段。
-- 导入：`upsertBySlugTx` 保留已有文章的 `is_private`。
+  - `create_post` / `update_post` 输入 schema 增加可选 `is_private`；`update_post` 的 read-merge-write 合并该字段（未传保留原值）。
+  - `delete_post` / `restore_post` 按 id 操作，天然覆盖私密文章；`readonly` token 的所有写工具仍被拒绝。
+- `routes/admin.js`：`/admin/mcp` 整组路由改为 superadmin 专属（见第 7 节）。
+- 导入：`upsertBySlugTx` 保留已有文章的 `is_private`；新导入默认 `0`。
+
+### 11.1 MCP 工具与资源的具体语义
+
+- `list_posts`：
+  - 默认返回所有活跃（未删除）文章的摘要，包括公开、私密和草稿。
+  - 输入 schema 增加可选 `visibility`：`'all' | 'public' | 'private' | 'draft'`，默认 `'all'`。`public` = `published=1 AND is_private=0`；`private` = `published=1 AND is_private=1`；`draft` = `published=0`。
+  - 摘要中包含 `published` 和 `is_private` 字段；分页、category 过滤保持现有行为。
+  - 需要一个不与公开 `listPublished` 混用的管理员列表服务函数（例如 `listForAdmin({ page, limit, category, visibility })`），确保公共调用仍走过滤后的 `listPublished`。
+- `get_post`：按 slug 返回活跃文章（不论公开/私密/草稿），包含正文、标签、`is_private`、`published`；不能返回已软删除文章（需要时用 `get_post_by_id` + `includeDeleted`）。
+- `get_post_by_id`：已支持管理员读取任意文章（含私密、草稿、回收站），确保返回 `is_private` 与 `published`。
+- `create_post`：新增可选 `is_private`（默认 `false`）；可以创建私密文章（包括草稿或已发布私密）。
+- `update_post`：新增可选 `is_private`；read-merge-write 合并现有 `is_private`，未传保留原值，显式传 `false` 取消私密；可以修改私密文章的内容、标题、`published`、`is_private` 等。
+- `delete_post` / `restore_post`：按 id 操作任意文章（含私密文章），不因私密状态被过滤；软删除后分享链接失效，恢复后按规则恢复。
+- `list_tags`：返回管理员视图的标签及计数（包含私密文章）；公共 `/api/tags`、页面标签仍用过滤后的 `listTags`。
+- `stats`：返回管理员视图统计（包含私密文章，带 `privateCount`）；公共首页仍用过滤私密后的统计。
+- MCP 资源：`ftsblog://posts/recent`、`ftsblog://posts/{slug}`、`ftsblog://tags`、`ftsblog://stats` 与上述工具一致，使用管理员视图（含私密与草稿）；描述文案相应更新，避免说“仅已发布文章”。
+- `import_obsidian`：新导入文章默认 `is_private=0`；同 slug 更新已有文章时保留原 `is_private`。
+
+### 11.2 公开面与 MCP 的边界
+
+- 公共 HTTP 页面、`/api/posts`、`/api/posts/:slug`、`/api/tags`、首页统计、RSS：绝不返回私密文章。
+- 管理后台与管理员 API（登录后）可看全部文章。
+- MCP：任何有效 token（包括只读 token）都按 superadmin 读取全部文章；只有非只读 token 可以调用写工具。
 
 ## 12. 管理后台界面
 
@@ -270,7 +299,7 @@ session 中保存：
 
 - `views/admin-dashboard.ejs` 状态列：未发布显示 `DRAFT`；已发布且私密显示 `PRIVATE`；否则 `PUBLIC`（或沿用 `PUBLISHED`）。
 - 私密且已发布的文章行增加“分享”链接到 `/admin/posts/:id/shares`（草稿私密文章可显示提示需先发布，或不显示分享入口）。
-- 导航栏：对 superadmin 显示“安全设置”链接（`/admin/settings`）；非 superadmin 不显示。
+- 导航栏：对 superadmin 显示“安全设置”链接（`/admin/settings`）和“MCP”链接（`/admin/mcp`）；非 superadmin 不显示。
 
 ### 12.3 分享管理页 `GET /admin/posts/:id/shares`
 
@@ -303,7 +332,7 @@ session 中保存：
 - `middleware/auth.js`：新增 `requireSuperadmin`；登录存储 `role`。
 - `middleware/rateLimit.js`：新增 `unlockLimiter`（以及可选的分享限流）。
 - `routes/public.js`：`/s/:code` 兑换、`/private/unlock` 解锁、`/post/:id` 私密分支。
-- `routes/admin.js`：分享管理页与操作、通用密码设置页与操作、dashboard 传 role/私密状态。
+- `routes/admin.js`：分享管理页与操作、通用密码设置页与操作、MCP 管理整组路由加 superadmin 校验、dashboard 传 role/私密状态。
 - `routes/api.js`、`mcp/server.js`、`services/posts.js`、`services/stats.js`：支持 `is_private` 与公开过滤。
 - 模板：`views/private-locked.ejs`、`views/share-invalid.ejs`、`views/admin-shares.ejs`、`views/admin-settings.ejs`；修改 `views/admin-editor.ejs`、`views/admin-dashboard.ejs`、`views/post.ejs`（私密页 noindex/无 prev-next）。
 
@@ -323,8 +352,9 @@ session 中保存：
 1. 迁移/权限：
    - v5 迁移幂等；已有用户变为 `superadmin`；新库默认管理员也是 `superadmin`。
    - 登录 session 含 role；非 superadmin 无法 GET/POST 通用密码设置；页面导航对非 superadmin 隐藏。
+   - 非 superadmin 无法访问 `/admin/mcp` 及 MCP 设置/创建 token/吊销 token 路由；superadmin 可以。
 2. 公开过滤：
-   - 私密已发布文章不出现在首页、`/posts`、`/notes`、`/tags`、`/tag/:name`、`/search`、`/random`、`/feed.xml`、公开 API（`/api/posts`、`/api/posts/:slug`）、MCP 的 `list_posts`/`get_post`/`list_tags`/`stats`、站点统计。
+   - 私密已发布文章不出现在首页、`/posts`、`/notes`、`/tags`、`/tag/:name`、`/search`、`/random`、`/feed.xml`、公开 API（`/api/posts`、`/api/posts/:slug`）、站点统计。
    - 公开文章的 prev/next 不指向私密文章；私密文章不显示 prev/next。
    - 草稿私密文章同样不可通过分享访问。
 3. 锁屏与通用密码：
