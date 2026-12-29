@@ -213,12 +213,19 @@
     runDrawingLoader();
   }
 
+  function isPostDetailPath(href) {
+    return !!href && (
+      href.indexOf('/post/') === 0 ||
+      href.indexOf('/notes/') === 0 ||
+      href.indexOf('/private/') === 0
+    );
+  }
+
   document.addEventListener('click', function (e) {
     var link = e.target.closest('a[href]');
     if (!link) return;
     var href = link.getAttribute('href');
-    if (!href) return;
-    if (href.indexOf('/post/') !== 0) return;
+    if (!isPostDetailPath(href)) return;
     if (link.target && link.target !== '_self') return;
     e.preventDefault();
     window.location.href = href;
@@ -227,7 +234,7 @@
   /* ── Hover prefetch for article links ── */
   var prefetchTimer = null;
   function prefetchPost(href) {
-    if (!href || href.indexOf('/post/') !== 0) return;
+    if (!isPostDetailPath(href)) return;
     clearTimeout(prefetchTimer);
     prefetchTimer = setTimeout(function () {
       fetch(href, { mode: 'no-cors' });
@@ -254,7 +261,7 @@
     var card = e.target.closest('[data-post-href]');
     if (!card) return;
     var href = card.getAttribute('data-post-href');
-    if (!href || href.indexOf('/post/') !== 0) return;
+    if (!isPostDetailPath(href)) return;
     // Skip if the double-click landed on an interactive element (link/button).
     if (e.target.closest('a[href], button')) return;
     prefetchPost(href);

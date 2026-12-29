@@ -4,7 +4,7 @@
   noSplash: true, 
   ogTitle: post.title, 
   ogDescription: post.excerpt || post.title, 
-  ogUrl: baseUrl + '/post/' + post.id,
+  ogUrl: baseUrl + postPath(post),
   headExtra: '<style>html.drawer-ready .title-block,html.drawer-ready .spec-block,html.drawer-ready .post-layout,html.drawer-ready .post-content-full{opacity:0}</style><script>document.documentElement.classList.add("drawer-ready")</script>' + ((typeof isPrivate !== 'undefined' && isPrivate) ? '<meta name="robots" content="noindex, nofollow">' : '')
 }) %>
 
@@ -77,13 +77,13 @@
 <hr class="divider" data-reveal="seq">
 <div class="post-nav" data-reveal="seq" style="display: flex; gap: var(--spacing-md); align-items: stretch; flex-wrap: wrap;">
   <% if (prevPost) { %>
-  <a href="/post/<%= prevPost.id %>" class="card-link" style="flex: 1; display: block; border: 1px solid var(--border); padding: 0.6rem 1rem;">
+  <a href="<%= postPath(prevPost) %>" class="card-link" style="flex: 1; display: block; border: 1px solid var(--border); padding: 0.6rem 1rem;">
     <span style="font-size: 0.7rem; color: var(--muted); display: block;">← 上一篇 · OLDER</span>
     <%= prevPost.title %>
   </a>
   <% } %>
   <% if (nextPost) { %>
-  <a href="/post/<%= nextPost.id %>" class="card-link" style="flex: 1; display: block; text-align: right; border: 1px solid var(--border); padding: 0.6rem 1rem;">
+  <a href="<%= postPath(nextPost) %>" class="card-link" style="flex: 1; display: block; text-align: right; border: 1px solid var(--border); padding: 0.6rem 1rem;">
     <span style="font-size: 0.7rem; color: var(--muted); display: block;">下一篇 · NEWER →</span>
     <%= nextPost.title %>
   </a>

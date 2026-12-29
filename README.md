@@ -304,7 +304,7 @@ pm2 logs <进程名> --lines 100 --nostream | grep "Admin user created"
 ### 支持的 Obsidian 语法
 
 - ✅ YAML frontmatter（title、date、tags 等）
-- ✅ Wiki 链接 `[[Link]]` → `[Link](/post/:id)`
+- ✅ Wiki 链接 `[[Link]]` → `[Link](/post/:id)`（杂谈 `/notes/:id`、私密 `/private/:id`）
 - ✅ 图片嵌入 `![[image.png]]` → `/uploads/...`
 - ✅ Callout 语法 `> [!note]` → 引用块
 - ✅ 标签自动提取
@@ -321,7 +321,11 @@ pm2 logs <进程名> --lines 100 --nostream | grep "Admin user created"
 | `/` | 首页（分页 + 状态面板 + 热门图纸 + 站内搜索） |
 | `/posts` | 全部文章归档（鼓轮列表，可用 `?category=article|note` 筛选） |
 | `/notes` | 杂谈列表（卡片视图） |
-| `/post/:id` | 文章页（阅读时长、浏览量、TOC、上一篇/下一篇） |
+| `/post/:id` | 技术文章页（阅读时长、浏览量、TOC、上一篇/下一篇） |
+| `/notes/:id` | 杂谈文章页；旧 `/post/:id` 会 302 到规范路径 |
+| `/private/:id` | 私密文章页（未解锁显示锁屏；旧 `/post/:id` 302 到此） |
+| `/private/unlock` | POST 通用密码解锁入口 |
+| `/s/:code?token=` | 兑换私密分享链接（成功后跳 `/private/:id`） |
 | `/random` | 随机跳转到一篇已发布文章（`?type=note` 只随机杂谈） |
 | `/tags` | 标签索引 |
 | `/tag/:name` | 标签归档 |

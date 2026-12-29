@@ -16,6 +16,7 @@ const config = require('./config/loader');
 const { createHeadingIdGenerator } = require('./lib/anchors');
 const { databasePath } = require('./database/db');
 const { BoundedMemoryStore } = require('./lib/sessionStore');
+const { postPath } = require('./lib/postPath');
 const apiRoutes = require('./routes/api');
 const adminRoutes = require('./routes/admin');
 const publicRoutes = require('./routes/public');
@@ -25,6 +26,7 @@ const app = express();
 
 app.locals.config = config;
 app.locals.bp = config.blueprint;
+app.locals.postPath = postPath;
 
 // ---------- Basic security headers ----------
 app.use((req, res, next) => {

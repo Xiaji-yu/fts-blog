@@ -81,7 +81,7 @@
            var md = pad2(d.month) + '.' + pad2(d.day);
       %>
       <li>
-        <a href="/post/<%= post.id %>" class="archive-row" data-reveal="seq">
+        <a href="<%= postPath(post) %>" class="archive-row" data-reveal="seq">
           <time class="archive-date" datetime="<%= iso %>"><%= md %></time>
           <span class="archive-main">
             <span class="archive-title"><%= post.title %></span>

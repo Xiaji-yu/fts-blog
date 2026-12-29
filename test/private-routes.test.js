@@ -106,7 +106,7 @@ test('public pages, search, feed, tags and public API hide private posts', async
 
 test('locked private post returns 403 lock page with security headers and no content', async () => {
   const jar = makeJar();
-  const res = await req(jar, 'GET', '/post/' + privateId);
+  const res = await req(jar, 'GET', '/private/' + privateId);
   assert.equal(res.status, 403);
   assert.match(res.headers.get('cache-control') || '', /no-store/);
   assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
@@ -121,7 +121,7 @@ test('locked private post returns 403 lock page with security headers and no con
 test('universal password unlocks private posts and does not expose password in URL', async () => {
   await shares.setUniversalPassword('universal-pass', { updatedBy: 'admin' });
   const jar = makeJar();
-  const locked = await req(jar, 'GET', '/post/' + privateId);
+  const locked = await req(jar, 'GET', '/private/' + privateId);
   assert.equal(locked.status, 403);
   const html = await locked.text();
   assert.ok(html.includes('action="/private/unlock"'));
@@ -139,9 +139,9 @@ test('universal password unlocks private posts and does not expose password in U
     form: { _csrf: csrfAfter, postId: String(privateId), password: 'universal-pass' }
   });
   assert.equal(ok.status, 303);
-  assert.equal(ok.headers.get('location'), '/post/' + privateId);
+  assert.equal(ok.headers.get('location'), '/private/' + privateId);
 
-  const view = await req(jar, 'GET', '/post/' + privateId);
+  const view = await req(jar, 'GET', '/private/' + privateId);
   assert.equal(view.status, 200);
   assert.match(view.headers.get('cache-control') || '', /no-store/);
   assert.equal(view.headers.get('referrer-policy'), 'no-referrer');
@@ -151,7 +151,7 @@ test('universal password unlocks private posts and does not expose password in U
   assert.ok(!viewHtml.includes('上一篇'));
   assert.ok(!viewHtml.includes('下一篇'));
 
-  const other = await req(jar, 'GET', '/post/' + secondPrivateId);
+  const other = await req(jar, 'GET', '/private/' + secondPrivateId);
   assert.equal(other.status, 200);
   assert.ok((await other.text()).includes('SECOND SECRET CONTENT'));
 });
@@ -170,12 +170,12 @@ test('share link redemption charges once, refreshes without recharging, and is g
   const jar = makeJar();
   const redeem = await req(jar, 'GET', '/s/' + created.shareCode + '?token=sharepass');
   assert.equal(redeem.status, 303);
-  assert.equal(redeem.headers.get('location'), '/post/' + privateId);
+  assert.equal(redeem.headers.get('location'), '/private/' + privateId);
   const firstList = await shares.listShares(privateId);
   const firstShare = firstList.find((s) => s.id === created.id);
   assert.equal(firstShare.use_count, 1);
 
-  const view = await req(jar, 'GET', '/post/' + privateId);
+  const view = await req(jar, 'GET', '/private/' + privateId);
   assert.equal(view.status, 200);
   assert.ok((await view.text()).includes('TOP SECRET CONTENT'));
 
@@ -186,6 +186,19 @@ test('share link redemption charges once, refreshes without recharging, and is g
 
   const fresh = await req(makeJar(), 'GET', '/s/' + created.shareCode + '?token=sharepass');
   assert.equal(fresh.status, 404, 'exhausted link rejected for a fresh session');
+});
+
+test('private notes also stay on /private and legacy paths redirect there', async () => {
+  const canonical = await req(makeJar(), 'GET', '/private/' + secondPrivateId);
+  assert.equal(canonical.status, 403);
+  assert.match(canonical.headers.get('cache-control') || '', /no-store/);
+
+  for (const legacyPath of ['/post/' + secondPrivateId, '/notes/' + secondPrivateId]) {
+    const legacy = await req(makeJar(), 'GET', legacyPath);
+    assert.equal(legacy.status, 302, legacyPath);
+    assert.equal(legacy.headers.get('location'), '/private/' + secondPrivateId);
+    assert.equal(legacy.headers.get('referrer-policy'), 'no-referrer');
+  }
 });
 
 test('revoked and expired share links return the generic invalid page', async () => {

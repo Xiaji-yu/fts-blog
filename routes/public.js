@@ -11,6 +11,7 @@ const privateShares = require('../services/privateShares');
 const { generateToken, csrfProtect } = require('../middleware/csrf');
 const { unlockLimiter } = require('../middleware/rateLimit');
 const { CATEGORY_ARTICLE, CATEGORY_NOTE, normalizeCategory } = require('../lib/categories');
+const { postPath } = require('../lib/postPath');
 
 // Absolute site base URL is computed per request (res.locals.baseUrl, set in
 // app.js) so feed links follow the host the feed was fetched from.
@@ -82,7 +83,7 @@ async function fetchSiteStats() {
 /** Most-viewed published posts, used for the "hot drawings" strip. */
 async function fetchHotPosts(limit = 3) {
   const result = await db.exec(
-    `SELECT id, title, view_count
+    `SELECT id, title, view_count, category
      FROM posts
      WHERE published = 1 AND deleted_at IS NULL AND is_private = 0
      ORDER BY view_count DESC, created_at DESC, id DESC
@@ -93,7 +94,8 @@ async function fetchHotPosts(limit = 3) {
   return result[0].values.map((row) => ({
     id: row[0],
     title: row[1],
-    view_count: row[2]
+    view_count: row[2],
+    category: row[3] !== undefined ? row[3] : CATEGORY_ARTICLE
   }));
 }
 
@@ -235,8 +237,12 @@ function renderShareInvalid(res) {
   });
 }
 
-// GET /post/:id - Single post page
-router.get('/post/:id', async (req, res) => {
+const ROUTE_KIND = { post: 'article', notes: 'note', private: 'private' };
+
+// GET /post/:id (technical articles), /notes/:id (casual notes),
+// /private/:id (private articles). Type mismatches redirect to the canonical
+// route; private responses always carry no-store / no-referrer / noindex.
+async function renderPostDetail(req, res, routeKey) {
   try {
     const result = await db.exec('SELECT * FROM posts WHERE id = ? AND published = 1 AND deleted_at IS NULL', [req.params.id]);
 
@@ -251,6 +257,15 @@ router.get('/post/:id', async (req, res) => {
     const row = result[0].values[0];
     const postId = row[0];
     const isPrivate = Number(row[14] || 0) === 1;
+    const category = row[13] !== undefined ? row[13] : CATEGORY_ARTICLE;
+    const kind = isPrivate ? 'private' : (category === CATEGORY_NOTE ? 'note' : 'article');
+    const canonicalPath = postPath({ id: postId, category, is_private: isPrivate });
+
+    if (kind !== ROUTE_KIND[routeKey]) {
+      if (isPrivate) setPrivateHeaders(res);
+      return res.redirect(302, canonicalPath);
+    }
+
     if (isPrivate) setPrivateHeaders(res);
 
     if (isPrivate && !privateAccess.refreshArticleAccess(req, postId)) {
@@ -273,7 +288,6 @@ router.get('/post/:id', async (req, res) => {
 
     // Previous / next navigation stays within the same content category and
     // never points at private posts. Private posts hide navigation entirely.
-    const category = row[13] !== undefined ? row[13] : CATEGORY_ARTICLE;
     let prevPost = null;
     let nextPost = null;
     if (!isPrivate) {
@@ -291,8 +305,12 @@ router.get('/post/:id', async (req, res) => {
          ORDER BY created_at ASC, id ASC LIMIT 1`,
         [category, row[8], row[8], postId]
       );
-      prevPost = prevResult.length > 0 ? { id: prevResult[0].values[0][0], title: prevResult[0].values[0][1] } : null;
-      nextPost = nextResult.length > 0 ? { id: nextResult[0].values[0][0], title: nextResult[0].values[0][1] } : null;
+      prevPost = prevResult.length > 0
+        ? { id: prevResult[0].values[0][0], title: prevResult[0].values[0][1], category }
+        : null;
+      nextPost = nextResult.length > 0
+        ? { id: nextResult[0].values[0][0], title: nextResult[0].values[0][1], category }
+        : null;
     }
 
     res.render('post', {
@@ -308,6 +326,8 @@ router.get('/post/:id', async (req, res) => {
         created_at: row[8],
         updated_at: row[9],
         view_count: row[10] !== undefined ? row[10] : 0,
+        category,
+        is_private: isPrivate ? 1 : 0,
         tags
       },
       isPrivate,
@@ -321,7 +341,16 @@ router.get('/post/:id', async (req, res) => {
     console.error('Post page error:', err);
     res.status(500).send('Server error');
   }
-});
+}
+
+// GET /post/:id - Technical articles (legacy URLs for notes/private redirect)
+router.get('/post/:id', (req, res) => renderPostDetail(req, res, 'post'));
+
+// GET /notes/:id - Casual notes
+router.get('/notes/:id', (req, res) => renderPostDetail(req, res, 'notes'));
+
+// GET /private/:id - Private articles (locked until session unlock)
+router.get('/private/:id', (req, res) => renderPostDetail(req, res, 'private'));
 
 // GET /s/:code?token=... - Redeem a private share link
 router.get('/s/:code', async (req, res) => {
@@ -335,7 +364,7 @@ router.get('/s/:code', async (req, res) => {
     });
     if (!result.ok) return renderShareInvalid(res);
     if (result.charged) privateAccess.grantPostUnlock(req, result.postId);
-    return res.redirect(303, '/post/' + result.postId);
+    return res.redirect(303, '/private/' + result.postId);
   } catch (err) {
     console.error('Share redeem error:', err);
     return renderShareInvalid(res);
@@ -380,7 +409,7 @@ router.post('/private/unlock', (req, res, next) => {
     }
 
     privateAccess.grantMasterUnlock(req);
-    return res.redirect(303, '/post/' + postId);
+    return res.redirect(303, '/private/' + postId);
   } catch (err) {
     console.error('Private unlock error:', err);
     res.status(500).send('Server error');
@@ -513,14 +542,15 @@ router.get('/random', async (req, res) => {
       return res.status(400).send('Invalid category');
     }
     const result = await db.exec(
-      `SELECT id FROM posts WHERE published = 1 AND deleted_at IS NULL AND is_private = 0
+      `SELECT id, category FROM posts WHERE published = 1 AND deleted_at IS NULL AND is_private = 0
        ${category ? 'AND category = ?' : ''} ORDER BY RANDOM() LIMIT 1`,
       category ? [category] : []
     );
     if (result.length === 0 || result[0].values.length === 0) {
       return res.redirect('/');
     }
-    res.redirect('/post/' + result[0].values[0][0]);
+    const [postId, postCategory] = result[0].values[0];
+    res.redirect(postPath({ id: postId, category: postCategory }));
   } catch (err) {
     console.error('Random post error:', err);
     res.redirect('/');
@@ -535,11 +565,12 @@ router.get('/feed.xml', async (req, res) => {
     const items = posts.map((post) => {
       const description = (post.excerpt || (post.title + ' — ' + (post.title_en || ''))).slice(0, 500);
       const categoryTag = post.category === CATEGORY_NOTE ? '\n    <category>杂谈</category>' : '';
+      const path = postPath(post);
       return `
   <item>
     <title>${escapeXml(post.title)}</title>
-    <link>${BASE_URL}/post/${post.id}</link>
-    <guid isPermaLink="true">${BASE_URL}/post/${post.id}</guid>
+    <link>${BASE_URL}${path}</link>
+    <guid isPermaLink="true">${BASE_URL}${path}</guid>
     <pubDate>${toRfc822(post.created_at)}</pubDate>
     <description>${escapeXml(description)}</description>${categoryTag}
   </item>`;

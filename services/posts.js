@@ -426,18 +426,19 @@ async function purgeExpired({ retentionDays = 30 } = {}) {
  */
 function upsertBySlugTx(tx, input = {}) {
   const normalized = normalizeForWrite(input);
-  const existing = tx.exec(`SELECT id FROM posts WHERE slug = ? AND ${ACTIVE}`, [normalized.slug]);
+  const existing = tx.exec(`SELECT id, is_private FROM posts WHERE slug = ? AND ${ACTIVE}`, [normalized.slug]);
   const now = new Date().toISOString();
 
   if (existing.length > 0 && existing[0].values.length > 0) {
     const postId = existing[0].values[0][0];
+    const isPrivate = Number(existing[0].values[0][1] || 0);
     tx.run(
       'UPDATE posts SET title = ?, title_en = ?, content = ?, excerpt = ?, category = ?, updated_at = ? WHERE id = ?',
       [normalized.title, normalized.titleEn, normalized.content, normalized.excerpt, normalized.category, now, postId]
     );
     tx.run('DELETE FROM post_tags WHERE post_id = ?', [postId]);
     insertTags(tx, postId, normalized.tags);
-    return { postId, updated: true };
+    return { postId, updated: true, category: normalized.category, is_private: isPrivate };
   }
 
   tx.run(
@@ -448,7 +449,7 @@ function upsertBySlugTx(tx, input = {}) {
   );
   const postId = tx.lastInsertRowid();
   insertTags(tx, postId, normalized.tags);
-  return { postId, updated: false };
+  return { postId, updated: false, category: normalized.category, is_private: 0 };
 }
 
 async function listTags() {
