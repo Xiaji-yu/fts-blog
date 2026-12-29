@@ -67,3 +67,45 @@ test('run() returns changes count', async () => {
   const { changes } = await db.run('UPDATE tags SET name = name WHERE name = ?', ['commit-tag']);
   assert.equal(typeof changes, 'number');
 });
+
+test('database file is encrypted at rest', async () => {
+  const marker = 'encrypted-marker-' + process.pid + '-secret';
+  await db.run('INSERT INTO tags (name) VALUES (?)', [marker]);
+  const bytes = fs.readFileSync(process.env.FTS_DB_PATH);
+  assert.notEqual(bytes.subarray(0, 16).toString('latin1'), 'SQLite format 3\0');
+  assert.equal(bytes.includes(Buffer.from(marker)), false);
+});
+
+test('exec() returns an empty array for queries with no rows', async () => {
+  const result = await db.exec('SELECT id FROM tags WHERE name = ?', ['no-such-tag']);
+  assert.deepEqual(result, []);
+});
+
+test('exec() and run() normalize undefined params to null', async () => {
+  const execResult = await db.exec('SELECT ? AS value', [undefined]);
+  assert.deepEqual(execResult, [{ columns: ['value'], values: [[null]] }]);
+  const info = await db.run('UPDATE tags SET name = ? WHERE id = -1', [undefined]);
+  assert.equal(info.changes, 0);
+});
+
+test('await inside transaction blocks queued operations until commit', async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let txFinished = false;
+  const txPromise = db.transaction(async (tx) => {
+    tx.run('INSERT INTO tags (name) VALUES (?)', ['tx-await-tag']);
+    await gate;
+    tx.run('INSERT INTO tags (name) VALUES (?)', ['tx-await-tag-2']);
+    txFinished = true;
+  });
+  const readPromise = db.exec('SELECT COUNT(*) AS c FROM tags WHERE name = ?', ['tx-await-tag']);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(txFinished, false);
+  release();
+  const result = await readPromise;
+  assert.equal(txFinished, true);
+  assert.equal(result[0].values[0][0], 1);
+  await txPromise;
+});
