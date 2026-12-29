@@ -343,8 +343,10 @@ router.get('/s/:code', async (req, res) => {
 });
 
 // POST /private/unlock - Unlock private articles with the universal password
-router.post('/private/unlock', unlockLimiter, csrfProtect, async (req, res) => {
+router.post('/private/unlock', (req, res, next) => {
   setPrivateHeaders(res);
+  next();
+}, unlockLimiter, csrfProtect, async (req, res) => {
   try {
     const postId = parseInt(req.body.postId, 10);
     const password = typeof req.body.password === 'string' ? req.body.password : '';
