@@ -98,6 +98,16 @@
               </label>
             </div>
 
+            <div class="form-group">
+              <label class="form-label" style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+                <input type="checkbox" id="is_private" name="is_private" <%= post && post.is_private ? 'checked' : '' %> style="width: auto;">
+                <span>私密文章 · PRIVATE</span>
+              </label>
+              <small style="color: var(--muted); font-size: 0.8rem; margin-top: 0.25rem; display: block;">
+                私密文章需同时勾选“发布”；不会出现在公开页面，只能通过分享链接或通用密码访问。
+              </small>
+            </div>
+
             <div class="admin-btn-group" style="margin-top: var(--spacing-md);">
               <button type="button" class="btn btn-outline" onclick="previewPost()">
                 <%= config.admin.editor.buttons.preview %>
@@ -181,6 +191,8 @@ document.getElementById('post-form').addEventListener('submit', async function(e
       data[key] = value;
     }
   });
+  const privateBox = document.getElementById('is_private');
+  data.is_private = Boolean(privateBox && privateBox.checked);
 
   try {
     const response = await fetch(url, {

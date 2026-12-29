@@ -4,10 +4,11 @@ const router = express.Router();
 const bcrypt = require('bcrypt');
 const config = require('../config/loader');
 const db = require('../database/db');
-const { requireAuth, requireAuthView } = require('../middleware/auth');
+const { requireAuth, requireAuthView, requireSuperadminView } = require('../middleware/auth');
 const { generateToken, attachCsrf, csrfProtect } = require('../middleware/csrf');
 const { loginLimiter } = require('../middleware/rateLimit');
 const postsService = require('../services/posts');
+const privateShares = require('../services/privateShares');
 const mcpRuntime = require('../mcp/runtime');
 const mcpTokens = require('../mcp/tokens');
 const mcpAudit = require('../mcp/audit');
@@ -119,6 +120,7 @@ router.get('/', requireAuthView, async (req, res) => {
       posts,
       trashCount: deleted.total,
       username: req.session.username,
+      role: req.session.role || 'admin',
       blueprint: config.features.blueprint,
       nMark: config.features.nMark,
       noSplash: true
@@ -129,8 +131,8 @@ router.get('/', requireAuthView, async (req, res) => {
   }
 });
 
-// GET /admin/mcp - MCP configuration page
-router.get('/mcp', requireAuthView, (req, res) => {
+// GET /admin/mcp - MCP configuration page (superadmin only)
+router.get('/mcp', requireSuperadminView, (req, res) => {
   res.set('Cache-Control', 'no-store');
   const newToken = req.session.mcpNewToken || null;
   delete req.session.mcpNewToken;
@@ -182,7 +184,7 @@ router.get('/mcp', requireAuthView, (req, res) => {
 });
 
 // POST /admin/mcp/settings - Toggle MCP / change port and rate limit
-router.post('/mcp/settings', requireAuthView, async (req, res) => {
+router.post('/mcp/settings', requireSuperadminView, async (req, res) => {
   try {
     const enabled = req.body.enabled === 'on' || req.body.enabled === 'true';
     if (enabled && !mcpTokens.hasActiveTokens()) {
@@ -204,7 +206,7 @@ router.post('/mcp/settings', requireAuthView, async (req, res) => {
 });
 
 // POST /admin/mcp/tokens - Create a token (plaintext shown once)
-router.post('/mcp/tokens', requireAuthView, (req, res) => {
+router.post('/mcp/tokens', requireSuperadminView, (req, res) => {
   try {
     const fallbackName = 'client-' + new Date().toISOString().slice(0, 10);
     const created = mcpTokens.createToken({
@@ -223,13 +225,13 @@ router.post('/mcp/tokens', requireAuthView, (req, res) => {
 });
 
 // POST /admin/mcp/tokens/revoke-all - Kill switch
-router.post('/mcp/tokens/revoke-all', requireAuthView, (req, res) => {
+router.post('/mcp/tokens/revoke-all', requireSuperadminView, (req, res) => {
   const count = mcpTokens.revokeAll();
   res.redirect('/admin/mcp?ok=' + encodeURIComponent(`已吊销 ${count} 个 token`));
 });
 
 // POST /admin/mcp/tokens/:id/revoke
-router.post('/mcp/tokens/:id/revoke', requireAuthView, (req, res) => {
+router.post('/mcp/tokens/:id/revoke', requireSuperadminView, (req, res) => {
   const revoked = mcpTokens.revokeToken(req.params.id);
   res.redirect('/admin/mcp?ok=' + encodeURIComponent(revoked ? 'Token 已吊销' : 'Token 不存在或已吊销'));
 });
@@ -245,6 +247,7 @@ router.get('/trash', requireAuthView, async (req, res) => {
       title: '回收站 · Recycle Bin',
       ...data,
       username: req.session.username,
+      role: req.session.role || 'admin',
       blueprint: config.features.blueprint,
       nMark: config.features.nMark,
       noSplash: true,
@@ -315,6 +318,7 @@ router.get('/edit/:id', requireAuthView, async (req, res) => {
         excerpt: post.excerpt,
         cover_image: post.cover_image,
         published: post.published,
+        is_private: post.is_private,
         category: post.category,
         tags: (post.tags || []).join(', ')
       },
@@ -360,6 +364,151 @@ router.post('/preview', requireAuth, (req, res) => {
     nMark: config.features.nMark,
     noSplash: true
   });
+});
+
+// ---------- Private share management ----------
+
+function parseExpiresInput(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    const err = new Error('过期时间格式无效');
+    err.code = 'VALIDATION';
+    throw err;
+  }
+  return date.toISOString();
+}
+
+// GET /admin/posts/:id/shares - Share links for a private post
+router.get('/posts/:id/shares', requireAuthView, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const post = await postsService.getById(req.params.id);
+    if (!post) return res.status(404).send('Post not found');
+    const list = await privateShares.listShares(post.id);
+    const flash = req.session.shareLinkFlash || null;
+    delete req.session.shareLinkFlash;
+    res.render('admin-shares', {
+      title: '分享管理 · Private Share',
+      post,
+      shares: list,
+      shareable: Boolean(post.published && post.is_private),
+      shareUrl: flash ? (res.locals.baseUrl + flash.path) : null,
+      username: req.session.username,
+      role: req.session.role || 'admin',
+      blueprint: config.features.blueprint,
+      nMark: config.features.nMark,
+      noSplash: true,
+      message: req.query.ok || null,
+      error: req.query.error || null
+    });
+  } catch (err) {
+    console.error('Shares page error:', err);
+    res.status(500).send('Server error');
+  }
+});
+
+// POST /admin/posts/:id/shares - Create a share link
+router.post('/posts/:id/shares', requireAuthView, async (req, res) => {
+  let target = '/admin/posts/' + encodeURIComponent(req.params.id) + '/shares';
+  try {
+    const post = await postsService.getById(req.params.id);
+    if (!post) return res.status(404).send('Post not found');
+    target = '/admin/posts/' + post.id + '/shares';
+    if (!post.published || !post.is_private) {
+      return res.redirect(target + '?error=' + encodeURIComponent('请先发布并设为私密文章'));
+    }
+    const created = await privateShares.createShare(post.id, {
+      token: req.body.token,
+      expiresAt: parseExpiresInput(req.body.expires_at),
+      maxUses: req.body.max_uses,
+      createdBy: req.session.username
+    });
+    req.session.shareLinkFlash = { path: created.path };
+    return res.redirect(target);
+  } catch (err) {
+    const message = err && err.message ? err.message : '创建分享链接失败';
+    return res.redirect(target + '?error=' + encodeURIComponent(message));
+  }
+});
+
+// POST /admin/shares/:shareId/revoke - Revoke a share link
+router.post('/shares/:shareId/revoke', requireAuthView, async (req, res) => {
+  try {
+    const share = await privateShares.getShareById(req.params.shareId);
+    if (!share) return res.redirect('/admin?error=' + encodeURIComponent('分享链接不存在'));
+    const ok = await privateShares.revokeShare(share.id);
+    const target = '/admin/posts/' + share.post_id + '/shares';
+    return res.redirect(target + (ok
+      ? '?ok=' + encodeURIComponent('分享链接已撤销')
+      : '?error=' + encodeURIComponent('分享链接已撤销或不存在')));
+  } catch (err) {
+    console.error('Revoke share error:', err);
+    return res.redirect('/admin?error=' + encodeURIComponent('撤销失败'));
+  }
+});
+
+// POST /admin/shares/:shareId/regenerate-token - Issue a new token for a share
+router.post('/shares/:shareId/regenerate-token', requireAuthView, async (req, res) => {
+  try {
+    const share = await privateShares.getShareById(req.params.shareId);
+    if (!share) return res.redirect('/admin?error=' + encodeURIComponent('分享链接不存在'));
+    const target = '/admin/posts/' + share.post_id + '/shares';
+    const result = await privateShares.regenerateShareToken(share.id);
+    if (!result.ok) {
+      const message = result.reason === 'revoked' ? '已撤销的链接不可重置口令' : '分享链接不存在';
+      return res.redirect(target + '?error=' + encodeURIComponent(message));
+    }
+    req.session.shareLinkFlash = { path: result.path };
+    return res.redirect(target);
+  } catch (err) {
+    console.error('Regenerate share token error:', err);
+    return res.redirect('/admin?error=' + encodeURIComponent('重置口令失败'));
+  }
+});
+
+// ---------- Universal private password settings (superadmin only) ----------
+
+router.get('/settings', requireSuperadminView, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const universalEnabled = await privateShares.hasUniversalPassword();
+    res.render('admin-settings', {
+      title: '安全设置 · Private Access Settings',
+      universalEnabled,
+      message: req.query.ok || null,
+      error: req.query.error || null,
+      username: req.session.username,
+      role: req.session.role || 'admin',
+      blueprint: config.features.blueprint,
+      nMark: config.features.nMark,
+      noSplash: true
+    });
+  } catch (err) {
+    console.error('Settings page error:', err);
+    res.status(500).send('Server error');
+  }
+});
+
+router.post('/settings/universal-password', requireSuperadminView, async (req, res) => {
+  try {
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const confirm = typeof req.body.confirmPassword === 'string' ? req.body.confirmPassword : '';
+    if (password !== confirm) throw new Error('两次输入的密码不一致');
+    await privateShares.setUniversalPassword(password, { updatedBy: req.session.username });
+    res.redirect('/admin/settings?ok=' + encodeURIComponent('通用密码已保存'));
+  } catch (err) {
+    res.redirect('/admin/settings?error=' + encodeURIComponent(err.message || '保存失败'));
+  }
+});
+
+router.post('/settings/universal-password/clear', requireSuperadminView, async (req, res) => {
+  try {
+    await privateShares.clearUniversalPassword();
+    res.redirect('/admin/settings?ok=' + encodeURIComponent('通用密码已关闭'));
+  } catch (err) {
+    res.redirect('/admin/settings?error=' + encodeURIComponent('关闭失败'));
+  }
 });
 
 // POST /admin/logout

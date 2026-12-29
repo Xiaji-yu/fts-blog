@@ -4,7 +4,9 @@
   <a href="/admin" class="nav-brand"><%= config.admin.navBrand %></a>
   <div class="admin-btn-group">
     <a href="/admin" class="btn btn-outline btn-sm">← 控制面板 · DASHBOARD</a>
+    <% if (typeof role !== 'undefined' && role === 'superadmin') { %>
     <a href="/admin/mcp" class="btn btn-outline btn-sm">⚙ MCP</a>
+    <% } %>
     <span style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted);">
       用户: <strong><%= username %></strong>
     </span>
