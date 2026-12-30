@@ -114,6 +114,42 @@ const migrations = [
       tx.run(`CREATE INDEX IF NOT EXISTS idx_posts_published_category
               ON posts(published, category, created_at) WHERE deleted_at IS NULL`);
     }
+  },
+  {
+    version: 5,
+    name: 'add private posts, shares and settings',
+    up: (tx) => {
+      const cols = tx.exec('PRAGMA table_info(posts)');
+      const names = cols[0] ? cols[0].values.map((r) => r[1]) : [];
+      if (!names.includes('is_private')) {
+        tx.run('ALTER TABLE posts ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0');
+      }
+      tx.run(`
+        CREATE TABLE IF NOT EXISTS post_shares (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          post_id INTEGER NOT NULL,
+          share_code TEXT NOT NULL UNIQUE,
+          token_hash TEXT NOT NULL,
+          expires_at TEXT,
+          max_uses INTEGER,
+          use_count INTEGER NOT NULL DEFAULT 0,
+          revoked_at TEXT,
+          created_at TEXT NOT NULL,
+          created_by TEXT,
+          last_used_at TEXT
+        )
+      `);
+      tx.run('CREATE INDEX IF NOT EXISTS idx_post_shares_post_id ON post_shares(post_id)');
+      tx.run(`
+        CREATE TABLE IF NOT EXISTS settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT,
+          updated_by TEXT
+        )
+      `);
+      tx.run("UPDATE users SET role = 'superadmin' WHERE role IS NULL OR role = 'admin'");
+    }
   }
 ];
 

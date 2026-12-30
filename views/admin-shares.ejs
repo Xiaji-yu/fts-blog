@@ -1,0 +1,163 @@
+<%- include('partials/header', { title: title, noSplash: true }) %>
+
+<div class="nav">
+  <a href="/admin" class="nav-brand"><%= config.admin.navBrand %></a>
+  <div class="admin-btn-group">
+    <a href="/admin" class="btn btn-outline btn-sm">← 控制面板 · DASHBOARD</a>
+    <span style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted);">
+      用户: <strong><%= username %></strong>
+    </span>
+    <form method="POST" action="/admin/logout" style="display: flex; align-items: center;">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit" class="btn btn-outline btn-sm">登出</button>
+    </form>
+  </div>
+</div>
+
+<div class="title-block" style="padding-top: 0;">
+  <h1 class="main-title">分享管理</h1>
+  <p class="sub-title-en">PRIVATE SHARE LINKS · <%= post.title %></p>
+</div>
+
+<hr class="divider">
+
+<% if (message) { %>
+<div class="spec-block" style="border-color: var(--accent);"><p>✓ <%= message %></p></div>
+<% } %>
+<% if (error) { %>
+<div class="spec-block" style="border-color: #e74c3c;"><p style="color: #e74c3c;">✗ <%= error %></p></div>
+<% } %>
+
+<% if (shareUrl) { %>
+<div class="spec-block" style="border-color: var(--accent);">
+  <p style="margin-bottom: 0.5rem;"><strong>✓ 分享链接（仅显示一次，请立即复制）</strong></p>
+  <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+    <input id="newShareUrl" class="form-input" type="text" readonly value="<%= shareUrl %>" style="flex: 1; min-width: 240px;">
+    <button type="button" class="btn btn-sm" onclick="copyShareUrl()">复制链接</button>
+  </div>
+  <p id="copyHint" style="font-size: 0.8rem; color: var(--muted); margin-top: 0.4rem;"></p>
+</div>
+<% } %>
+
+<div class="spec-block">
+  <p>
+    <span class="label">文章</span> <strong><%= post.title %></strong>
+    · 状态 <strong><%= !post.published ? 'DRAFT' : (post.is_private ? 'PRIVATE' : 'PUBLIC') %></strong>
+    · ID <strong><%= post.id %></strong>
+  </p>
+  <% if (!shareable) { %>
+  <p style="margin-top: 0.4rem; color: #c0392b;">此文章需要先保存为“已发布 + 私密文章”才能创建分享链接。</p>
+  <% } %>
+</div>
+
+<% if (shareable) { %>
+<div class="spec-block">
+  <p style="font-weight: bold; margin-bottom: 0.75rem;">新建分享链接 · NEW SHARE</p>
+  <form method="POST" action="/admin/posts/<%= post.id %>/shares" style="display: grid; gap: 0.75rem; max-width: 720px;">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label class="form-label">
+      分享口令（可选，留空自动生成 12 位随机口令）
+      <input class="form-input" type="text" name="token" minlength="4" maxlength="64" autocomplete="off" placeholder="留空自动生成">
+    </label>
+    <label class="form-label">
+      过期时间（可选，留空表示不过期）
+      <input class="form-input" type="datetime-local" name="expires_at">
+    </label>
+    <label class="form-label">
+      最大访问次数（可选，留空表示不限）
+      <input class="form-input" type="number" name="max_uses" min="1" step="1" placeholder="例如 1 表示一次性">
+    </label>
+    <div>
+      <button type="submit" class="btn">生成分享链接 · CREATE</button>
+    </div>
+  </form>
+</div>
+<% } %>
+
+<h2 style="font-size: 1.1rem; margin: var(--spacing-lg) 0 var(--spacing-sm);">已有分享链接 · LINKS</h2>
+
+<% if (shares.length === 0) { %>
+<div class="description"><p>还没有分享链接。</p></div>
+<% } else { %>
+<div style="overflow-x: auto;">
+<table class="table">
+  <thead>
+    <tr>
+      <th style="width: 110px;">状态</th>
+      <th>分享码 / 路径</th>
+      <th style="width: 160px;">过期时间</th>
+      <th style="width: 100px;">已用 / 上限</th>
+      <th style="width: 150px;">创建时间</th>
+      <th style="width: 210px;">操作</th>
+    </tr>
+  </thead>
+  <tbody>
+    <% shares.forEach(share => { %>
+    <tr>
+      <td>
+        <%
+          const statusLabels = {
+            active: '生效中',
+            revoked: '已撤销',
+            expired: '已过期',
+            exhausted: '次数用完',
+            invalid: '文章状态无效'
+          };
+        %>
+        <span class="stamp" style="font-size: 0.65rem; padding: 0.2rem 0.5rem; transform: none; margin: 0; border-width: 1px;">
+          <%= statusLabels[share.status] || share.status %>
+        </span>
+      </td>
+      <td>
+        <code style="font-family: var(--font-mono); word-break: break-all;">/s/<%= share.share_code %></code>
+        <% if (share.created_by) { %>
+        <div style="font-size: 0.75rem; color: var(--muted);">by <%= share.created_by %></div>
+        <% } %>
+      </td>
+      <td><%= share.expires_at ? new Date(share.expires_at).toLocaleString('zh-CN') : '不限' %></td>
+      <td><%= share.use_count %> / <%= share.max_uses === null ? '∞' : share.max_uses %></td>
+      <td><%= new Date(share.created_at).toLocaleString('zh-CN') %></td>
+      <td>
+        <div class="admin-actions">
+          <% if (!share.revoked_at) { %>
+          <form method="POST" action="/admin/shares/<%= share.id %>/regenerate-token" onsubmit="return confirm('重置口令后旧链接将立即失效，继续？');">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="btn btn-outline btn-sm">重置口令</button>
+          </form>
+          <form method="POST" action="/admin/shares/<%= share.id %>/revoke" onsubmit="return confirm('撤销后该分享链接将失效，继续？');">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="btn btn-danger btn-sm">撤销</button>
+          </form>
+          <% } else { %>
+          <span style="font-size: 0.75rem; color: var(--muted);">已撤销</span>
+          <% } %>
+        </div>
+      </td>
+    </tr>
+    <% }) %>
+  </tbody>
+</table>
+</div>
+<% } %>
+
+<div class="text-center mt-lg">
+  <a href="/admin" class="btn btn-outline">← 返回控制面板 · BACK</a>
+</div>
+
+<script>
+async function copyShareUrl() {
+  const input = document.getElementById('newShareUrl');
+  const hint = document.getElementById('copyHint');
+  if (!input) return;
+  try {
+    await navigator.clipboard.writeText(input.value);
+    if (hint) hint.textContent = '已复制到剪贴板';
+  } catch (err) {
+    input.select();
+    document.execCommand('copy');
+    if (hint) hint.textContent = '已选中链接，请手动复制';
+  }
+}
+</script>
+
+<%- include('partials/footer') %>

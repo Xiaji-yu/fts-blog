@@ -1,23 +1,29 @@
 'use strict';
 /**
- * Centralized database access layer for sql.js (SQLite via WASM).
+ * Centralized database access layer backed by SQLCipher-encrypted SQLite
+ * (better-sqlite3-multiple-ciphers).
  *
- * - Single in-memory SQL.Database instance (no per-request WASM reload).
- * - All operations serialized through a queue to avoid file write races.
- * - Writes persist the whole DB file after execution; transactions snapshot
- *   the in-memory DB so a failed transaction is rolled back on the next op.
+ * - Single encrypted database handle, opened lazily on first queued operation.
+ * - All operations serialized through a queue to keep transaction boundaries
+ *   and connection setup ordered.
+ * - Plaintext databases are migrated atomically before being opened.
  */
 const fs = require('fs');
 const path = require('path');
-const initSqlJs = require('sql.js');
 const config = require('../config/loader');
+const { resolveKey } = require('./key');
+const {
+  inspectDatabaseFile,
+  openNewEncryptedDatabase,
+  openExistingEncryptedDatabase,
+  migratePlaintextDatabase,
+} = require('./crypto');
 
 const DB_PATH = process.env.FTS_DB_PATH
   ? path.resolve(process.env.FTS_DB_PATH)
   : path.join(__dirname, '..', config.database.path);
 
 let db = null;
-let SQL = null;
 const opQueue = [];
 let processing = false;
 
@@ -25,26 +31,30 @@ function databasePath() {
   return DB_PATH;
 }
 
-async function ensureDb() {
+function ensureDb() {
   if (db) return db;
-  if (!SQL) {
-    SQL = await initSqlJs();
-  }
-  const dir = path.dirname(DB_PATH);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  db = fs.existsSync(DB_PATH)
-    ? new SQL.Database(new Uint8Array(fs.readFileSync(DB_PATH)))
-    : new SQL.Database();
-  return db;
-}
 
-async function persist() {
-  const data = db.export();
-  const tmpPath = DB_PATH + '.tmp';
-  await fs.promises.writeFile(tmpPath, Buffer.from(data));
-  await fs.promises.rename(tmpPath, DB_PATH);
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  const state = inspectDatabaseFile(DB_PATH);
+  const allowGenerate = state === 'missing' || state === 'empty' || state === 'plaintext';
+  const keyInfo = resolveKey({ env: process.env, dbPath: DB_PATH, allowGenerate });
+
+  if (keyInfo.source === 'generated') {
+    console.log(`✓ Generated database encryption key at ${keyInfo.keyPath}`);
+  }
+  if (keyInfo.warning) {
+    console.warn('⚠ ' + keyInfo.warning);
+  }
+
+  if (state === 'missing' || state === 'empty') {
+    db = openNewEncryptedDatabase(DB_PATH, keyInfo.key);
+  } else if (state === 'plaintext') {
+    migratePlaintextDatabase(DB_PATH, keyInfo.key);
+    db = openExistingEncryptedDatabase(DB_PATH, keyInfo.key);
+  } else {
+    db = openExistingEncryptedDatabase(DB_PATH, keyInfo.key);
+  }
+  return db;
 }
 
 function enqueue(task) {
@@ -71,53 +81,64 @@ async function drain() {
   }
 }
 
+function normalizeParams(params = []) {
+  return params.map((value) => (value === undefined ? null : value));
+}
+
+function execWithHandle(handle, sql, params) {
+  const stmt = handle.prepare(sql);
+  const columns = stmt.columns().map((column) => column.name);
+  const values = stmt.raw().all(...normalizeParams(params));
+  return values.length ? [{ columns, values }] : [];
+}
+
 /**
  * Read-only query. Returns the same [{ columns, values }] shape as sql.js exec.
  */
 async function exec(sql, params = []) {
   return enqueue(async () => {
-    const handle = await ensureDb();
-    return handle.exec(sql, params);
+    const handle = ensureDb();
+    return execWithHandle(handle, sql, params);
   });
 }
 
 /**
- * Write query; persists the database file after execution.
+ * Write query.
  */
 async function run(sql, params = []) {
   return enqueue(async () => {
-    const handle = await ensureDb();
-    handle.run(sql, params);
-    const changes = handle.getRowsModified();
-    await persist();
-    return { changes };
+    const handle = ensureDb();
+    const info = handle.prepare(sql).run(...normalizeParams(params));
+    return { changes: info.changes };
   });
 }
 
 /**
  * Run a group of statements atomically.
- * fn receives a tx object with exec/run/lastInsertRowid. On success the DB is
- * persisted once; on error the in-memory DB is restored from a pre-transaction
- * snapshot (real rollback) and the error is re-thrown.
+ * fn receives a tx object with exec/run/lastInsertRowid. On success the
+ * transaction commits; on error it rolls back and re-throws.
  */
 async function transaction(fn) {
   return enqueue(async () => {
-    const handle = await ensureDb();
-    const snapshot = handle.export();
+    const handle = ensureDb();
     const tx = {
-      exec: (sql, params = []) => handle.exec(sql, params),
+      exec: (sql, params = []) => execWithHandle(handle, sql, params),
       run: (sql, params = []) => {
-        handle.run(sql, params);
-        return { changes: handle.getRowsModified() };
+        const info = handle.prepare(sql).run(...normalizeParams(params));
+        return { changes: info.changes };
       },
-      lastInsertRowid: () => handle.exec('SELECT last_insert_rowid()')[0].values[0][0]
+      lastInsertRowid: () => handle.prepare('SELECT last_insert_rowid() AS id').raw().get()[0],
     };
+
+    handle.exec('BEGIN IMMEDIATE');
     try {
       const result = await fn(tx);
-      await persist();
+      handle.exec('COMMIT');
       return result;
     } catch (err) {
-      db = new SQL.Database(snapshot);
+      try {
+        handle.exec('ROLLBACK');
+      } catch {}
       throw err;
     }
   });

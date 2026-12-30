@@ -49,13 +49,13 @@ router.post('/auth/login', loginLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Username and password required' });
     }
 
-    const result = await db.exec('SELECT id, password_hash FROM users WHERE username = ?', [username]);
+    const result = await db.exec('SELECT id, password_hash, role FROM users WHERE username = ?', [username]);
 
     if (result.length === 0 || result[0].values.length === 0) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    const [userId, passwordHash] = result[0].values[0];
+    const [userId, passwordHash, role] = result[0].values[0];
     const valid = await bcrypt.compare(password, passwordHash);
 
     if (!valid) {
@@ -67,9 +67,10 @@ router.post('/auth/login', loginLimiter, async (req, res) => {
     });
     req.session.userId = userId;
     req.session.username = username;
+    req.session.role = role || 'admin';
     const csrfToken = generateToken(req);
 
-    res.json({ message: 'Login successful', user: { id: userId, username }, csrfToken });
+    res.json({ message: 'Login successful', user: { id: userId, username, role: req.session.role }, csrfToken });
   } catch (err) {
     console.error('Login error:', err);
     res.status(500).json({ error: 'Server error' });

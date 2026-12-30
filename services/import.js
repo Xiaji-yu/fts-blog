@@ -28,10 +28,12 @@ function tagListFrom(tags) {
 
 async function buildSlugMap() {
   const result = await db.exec(
-    `SELECT slug, id FROM posts WHERE slug IS NOT NULL AND slug != '' AND ${posts.ACTIVE}`
+    `SELECT slug, id, category, is_private FROM posts WHERE slug IS NOT NULL AND slug != '' AND ${posts.ACTIVE}`
   );
   const map = {};
-  for (const row of result[0]?.values || []) map[row[0]] = row[1];
+  for (const row of result[0]?.values || []) {
+    map[row[0]] = { id: row[1], category: row[2], is_private: row[3] };
+  }
   return map;
 }
 
@@ -101,7 +103,11 @@ async function importMarkdownFile({
     });
   });
 
-  slugMap[slug] = upsert.postId;
+  slugMap[slug] = {
+    id: upsert.postId,
+    category: upsert.category,
+    is_private: upsert.is_private
+  };
   return { ...upsert, filename, title, slug };
 }
 

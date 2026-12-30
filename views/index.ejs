@@ -55,7 +55,7 @@
   <div class="section-heading"><span class="label">热门图纸</span> HOT · TOP VIEWED</div>
   <div class="hot-strip">
     <% hotPosts.forEach((post, index) => { %>
-    <a href="/post/<%= post.id %>" class="hot-item">
+    <a href="<%= postPath(post) %>" class="hot-item">
       <span class="hot-rank"><%= String(index + 1).padStart(2, '0') %></span>
       <span class="hot-body">
         <span class="hot-title"><%= post.title %></span>
@@ -76,7 +76,7 @@
   <div class="section-heading"><span class="label">最近杂谈</span> RECENT NOTES · <a href="/notes" style="color: inherit; text-decoration: underline;">全部 →</a></div>
   <div class="hot-strip">
     <% latestNotes.forEach((note, index) => { %>
-    <a href="/post/<%= note.id %>" class="hot-item">
+    <a href="<%= postPath(note) %>" class="hot-item">
       <span class="hot-rank"><%= String(index + 1).padStart(2, '0') %></span>
       <span class="hot-body">
         <span class="hot-title"><%= note.title %></span>
@@ -96,7 +96,7 @@
 <% } else { %>
 <div class="post-grid">
   <% posts.forEach((post, i) => { %>
-  <article class="card" data-post-href="/post/<%= post.id %>" data-reveal style="--reveal-delay: <%= Math.min(i, 6) * 70 %>ms">
+  <article class="card" data-post-href="<%= postPath(post) %>" data-reveal style="--reveal-delay: <%= Math.min(i, 6) * 70 %>ms">
     <div class="card-header">
       <div>
         <h3 class="card-title"><%= post.title %></h3>
@@ -122,7 +122,7 @@
         <% }) %>
       </div>
       <% } %>
-      <a href="/post/<%= post.id %>" class="card-link">READ →</a>
+      <a href="<%= postPath(post) %>" class="card-link">READ →</a>
     </div>
   </article>
   <% }) %>

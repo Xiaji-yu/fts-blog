@@ -22,7 +22,9 @@ const defaults = {
       loginWindowMs: 15 * 60 * 1000,
       loginMax: 20,
       generalWindowMs: 60 * 1000,
-      generalMax: 300
+      generalMax: 300,
+      unlockWindowMs: 15 * 60 * 1000,
+      unlockMax: 20
     }
   },
   author: {

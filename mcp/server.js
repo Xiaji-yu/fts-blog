@@ -112,18 +112,20 @@ function buildServer(req) {
 
   // ---------- Posts ----------
   server.registerTool('list_posts', {
-    description: 'List published post summaries with pagination. Use get_post or get_post_by_id to read Markdown content.',
+    description: 'List post summaries with pagination (superadmin view: public, private and draft posts; filter with visibility). Use get_post or get_post_by_id to read Markdown content.',
     inputSchema: {
       page: z.number().int().min(1).optional().describe('Page number, default 1'),
       limit: z.number().int().min(1).max(100).optional().describe('Page size, default 10'),
-      category: z.enum([CATEGORY_ARTICLE, CATEGORY_NOTE]).optional().describe('Filter by category')
+      category: z.enum([CATEGORY_ARTICLE, CATEGORY_NOTE]).optional().describe('Filter by category'),
+      visibility: z.enum(['all', 'public', 'private', 'draft']).optional().describe('all (default), public, private or draft')
     },
     annotations: READ_ONLY_ANNOTATIONS
-  }, wrapTool(req, 'list_posts', async ({ page, limit, category }) => {
-    const result = await postsService.listPublished({
+  }, wrapTool(req, 'list_posts', async ({ page, limit, category, visibility }) => {
+    const result = await postsService.listForAdmin({
       page,
       limit: limit || config.pagination.defaultLimit,
-      category
+      category,
+      visibility
     });
     return {
       ...result,
@@ -132,13 +134,13 @@ function buildServer(req) {
   }));
 
   server.registerTool('get_post', {
-    description: 'Get a published post by slug, including Markdown content and tags.',
+    description: 'Get an active post by slug (public, private or draft), including Markdown content and tags.',
     inputSchema: {
       slug: z.string().min(1).describe('Post slug')
     },
     annotations: READ_ONLY_ANNOTATIONS
   }, wrapTool(req, 'get_post', async ({ slug }) => {
-    const post = await postsService.getPublishedBySlug(slug);
+    const post = await postsService.getActiveBySlug(slug);
     if (!post) throw notFound('Post not found');
     return post;
   }));
@@ -157,7 +159,7 @@ function buildServer(req) {
   }));
 
   server.registerTool('create_post', {
-    description: 'Create a post. slug allows lowercase letters, digits, hyphens and CJK characters.',
+    description: 'Create a post. slug allows lowercase letters, digits, hyphens and CJK characters. Set is_private=true for a private post (published=true makes it shareable).',
     inputSchema: {
       title: z.string().min(1).max(200),
       slug: z.string().min(1),
@@ -166,7 +168,8 @@ function buildServer(req) {
       excerpt: z.string().optional(),
       tags: z.array(z.string()).optional(),
       category: z.enum([CATEGORY_ARTICLE, CATEGORY_NOTE]).optional().describe('article (default) or note'),
-      published: z.boolean().optional()
+      published: z.boolean().optional(),
+      is_private: z.boolean().optional().describe('Private post (hidden from public pages, reachable by share link/universal password)')
     }
   }, wrapTool(req, 'create_post', async (args) => {
     const id = await postsService.createPost(args, {
@@ -186,7 +189,8 @@ function buildServer(req) {
       excerpt: z.string().optional(),
       tags: z.array(z.string()).optional(),
       category: z.enum([CATEGORY_ARTICLE, CATEGORY_NOTE]).optional().describe('article (default) or note'),
-      published: z.boolean().optional()
+      published: z.boolean().optional(),
+      is_private: z.boolean().optional().describe('Set false to make public; omit to keep current privacy')
     }
   }, wrapTool(req, 'update_post', async ({ id, ...patch }) => {
     const existing = await postsService.getById(id);
@@ -199,7 +203,8 @@ function buildServer(req) {
       excerpt: patch.excerpt !== undefined ? patch.excerpt : existing.excerpt,
       tags: patch.tags !== undefined ? patch.tags : existing.tags,
       published: patch.published !== undefined ? patch.published : Boolean(existing.published),
-      category: patch.category !== undefined ? patch.category : existing.category
+      category: patch.category !== undefined ? patch.category : existing.category,
+      is_private: patch.is_private !== undefined ? patch.is_private : Boolean(existing.is_private)
     };
     const updated = await postsService.updatePost(id, merged, {
       maxContentBytes: config.mcp.maxContentBytes
@@ -242,11 +247,11 @@ function buildServer(req) {
 
   // ---------- Tags ----------
   server.registerTool('list_tags', {
-    description: 'List tags with published-post counts.',
+    description: 'List tags with post counts (superadmin view includes private and draft posts).',
     inputSchema: {},
     annotations: READ_ONLY_ANNOTATIONS
   }, wrapTool(req, 'list_tags', async () => {
-    return { tags: await postsService.listTags() };
+    return { tags: await postsService.listAdminTags() };
   }));
 
   server.registerTool('create_tag', {
@@ -292,11 +297,11 @@ function buildServer(req) {
 
   // ---------- Stats / import ----------
   server.registerTool('stats', {
-    description: 'Site statistics: published posts, drafts, recycle bin, tags, views, characters and last update.',
+    description: 'Site statistics (superadmin view): published posts including private, drafts, recycle bin, private count, tags, views, characters and last update.',
     inputSchema: {},
     annotations: READ_ONLY_ANNOTATIONS
   }, wrapTool(req, 'stats', async () => {
-    return statsService.getSiteStats();
+    return statsService.getAdminStats();
   }));
 
   server.registerTool('import_obsidian', {
@@ -327,10 +332,10 @@ function buildServer(req) {
   // ---------- Resources ----------
   server.registerResource('recent-posts', 'ftsblog://posts/recent', {
     title: 'Recent posts',
-    description: 'The latest 20 published posts as JSON',
+    description: 'The latest 20 active posts as JSON (superadmin view includes private and draft posts)',
     mimeType: 'application/json'
   }, async (uri) => {
-    const result = await postsService.listPublished({ page: 1, limit: 20 });
+    const result = await postsService.listForAdmin({ page: 1, limit: 20 });
     const data = {
       ...result,
       posts: result.posts.map(postSummary)
@@ -342,28 +347,28 @@ function buildServer(req) {
 
   server.registerResource('tags', 'ftsblog://tags', {
     title: 'Tags',
-    description: 'All tags with published-post counts',
+    description: 'All tags with post counts (superadmin view includes private and draft posts)',
     mimeType: 'application/json'
   }, async (uri) => {
     return {
       contents: [{
         uri: uri.href,
         mimeType: 'application/json',
-        text: JSON.stringify({ tags: await postsService.listTags() }, null, 2)
+        text: JSON.stringify({ tags: await postsService.listAdminTags() }, null, 2)
       }]
     };
   });
 
   server.registerResource('stats', 'ftsblog://stats', {
     title: 'Site statistics',
-    description: 'Published/draft/recycle-bin counts and aggregate views',
+    description: 'Admin view: counts including private posts, drafts and recycle bin, aggregate views',
     mimeType: 'application/json'
   }, async (uri) => {
     return {
       contents: [{
         uri: uri.href,
         mimeType: 'application/json',
-        text: JSON.stringify(await statsService.getSiteStats(), null, 2)
+        text: JSON.stringify(await statsService.getAdminStats(), null, 2)
       }]
     };
   });
@@ -373,11 +378,11 @@ function buildServer(req) {
     new ResourceTemplate('ftsblog://posts/{slug}', { list: undefined }),
     {
       title: 'Post by slug',
-      description: 'Markdown content of one published post',
+      description: 'Markdown content of one active post (superadmin view includes private and draft posts)',
       mimeType: 'text/markdown'
     },
     async (uri, variables) => {
-      const post = await postsService.getPublishedBySlug(String(variables.slug));
+      const post = await postsService.getActiveBySlug(String(variables.slug));
       if (!post) throw notFound('Post not found');
       return {
         contents: [{

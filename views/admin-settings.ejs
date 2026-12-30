@@ -1,0 +1,75 @@
+<%- include('partials/header', { title: title, noSplash: true }) %>
+
+<div class="nav">
+  <a href="/admin" class="nav-brand"><%= config.admin.navBrand %></a>
+  <div class="admin-btn-group">
+    <a href="/admin" class="btn btn-outline btn-sm">← 控制面板 · DASHBOARD</a>
+    <span style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted);">
+      用户: <strong><%= username %></strong>
+    </span>
+    <form method="POST" action="/admin/logout" style="display: flex; align-items: center;">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit" class="btn btn-outline btn-sm">登出</button>
+    </form>
+  </div>
+</div>
+
+<div class="title-block" style="padding-top: 0;">
+  <h1 class="main-title">安全设置</h1>
+  <p class="sub-title-en">PRIVATE ACCESS · UNIVERSAL PASSWORD</p>
+</div>
+
+<hr class="divider">
+
+<% if (message) { %>
+<div class="spec-block" style="border-color: var(--accent);"><p>✓ <%= message %></p></div>
+<% } %>
+<% if (error) { %>
+<div class="spec-block" style="border-color: #e74c3c;"><p style="color: #e74c3c;">✗ <%= error %></p></div>
+<% } %>
+
+<div class="spec-block">
+  <p>
+    <span class="label">通用私密密码</span>
+    <strong><%= universalEnabled ? '已启用 · ENABLED' : '未启用 · DISABLED' %></strong>
+  </p>
+  <p style="margin-top: 0.4rem; color: var(--muted); font-size: 0.85rem;">
+    启用后，访客在私密文章锁屏页输入此密码，可在 15 分钟内访问任意私密文章；不进入 URL，也不消耗分享链接次数。
+    只有 superadmin 可以设置或关闭。
+  </p>
+</div>
+
+<div class="spec-block">
+  <p style="font-weight: bold; margin-bottom: 0.75rem;"><%= universalEnabled ? '修改通用密码' : '设置通用密码' %> · SET PASSWORD</p>
+  <form method="POST" action="/admin/settings/universal-password" style="display: grid; gap: 0.75rem; max-width: 560px;">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label class="form-label">
+      新密码 · NEW PASSWORD（至少 <%= config.auth.minPasswordLength || 6 %> 个字符）
+      <input class="form-input" type="password" name="password" required minlength="<%= config.auth.minPasswordLength || 6 %>" autocomplete="new-password">
+    </label>
+    <label class="form-label">
+      确认新密码 · CONFIRM PASSWORD
+      <input class="form-input" type="password" name="confirmPassword" required minlength="<%= config.auth.minPasswordLength || 6 %>" autocomplete="new-password">
+    </label>
+    <div>
+      <button type="submit" class="btn">保存通用密码 · SAVE</button>
+    </div>
+  </form>
+</div>
+
+<% if (universalEnabled) { %>
+<div class="spec-block">
+  <p style="font-weight: bold; margin-bottom: 0.75rem;">关闭通用密码 · DISABLE</p>
+  <p style="color: var(--muted); font-size: 0.85rem; margin-bottom: 0.75rem;">关闭后，尚未过期的现有解锁最多仍会持续 15 分钟。</p>
+  <form method="POST" action="/admin/settings/universal-password/clear" onsubmit="return confirm('确定关闭通用私密密码？');">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <button type="submit" class="btn btn-danger">关闭通用密码 · DISABLE</button>
+  </form>
+</div>
+<% } %>
+
+<div class="text-center mt-lg">
+  <a href="/admin" class="btn btn-outline">← 返回控制面板 · BACK</a>
+</div>
+
+<%- include('partials/footer') %>

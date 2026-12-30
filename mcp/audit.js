@@ -2,8 +2,8 @@
 /**
  * Append-only MCP audit log, one JSONL file per UTC day.
  *
- * Kept out of data/blog.db on purpose: sql.js rewrites the whole database on
- * every write, and audit volume must never slow normal blog writes.
+ * Kept out of data/blog.db on purpose: encrypted database writes are synchronous
+ * on the main thread, and audit volume must never slow normal blog writes.
  */
 const fs = require('fs');
 const path = require('path');

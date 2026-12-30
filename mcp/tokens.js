@@ -3,8 +3,8 @@
  * MCP bearer-token store.
  *
  * Tokens are hashed at rest and stored in a separate JSON file so the CLI can
- * manage them while the blog process is running (sql.js allows only one process
- * to own the database file, so tokens must not live in data/blog.db).
+ * manage them while the blog process is running (SQLite allows only one process
+ * to write the database file at a time, so tokens must not live in data/blog.db).
  */
 const fs = require('fs');
 const path = require('path');

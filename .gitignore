@@ -7,6 +7,7 @@ node_modules/
 data/blog.db
 data/*.db
 data/.session-secret
+*.key
 
 # MCP runtime state (tokens, audit log, admin overrides)
 data/mcp-config.json

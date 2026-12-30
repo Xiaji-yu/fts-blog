@@ -22,6 +22,12 @@ function normalizePublished(value) {
   return value === 'on' || value === true || value === 'true' ? 1 : 0;
 }
 
+function normalizePrivate(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return 0;
+  return value === 'on' || value === true || value === 'true' || value === 1 || value === '1' ? 1 : 0;
+}
+
 function normalizeTags(tags) {
   if (!tags) return [];
   const list = Array.isArray(tags) ? tags : String(tags).split(',');
@@ -63,6 +69,7 @@ function rowToPost(row) {
     cover_image: row[6],
     published: row[7],
     category: row[13] !== undefined ? row[13] : 'article',
+    is_private: row[14] !== undefined ? row[14] : 0,
     created_at: row[8],
     updated_at: row[9],
     view_count: row[10] !== undefined ? row[10] : 0,
@@ -82,6 +89,7 @@ function normalizeForWrite(input = {}) {
       ? 'article'
       : requireCategory(input.category),
     published: normalizePublished(input.published),
+    isPrivate: normalizePrivate(input.is_private !== undefined ? input.is_private : input.isPrivate),
     tags: normalizeTags(input.tags)
   };
 }
@@ -112,7 +120,7 @@ async function listPublished({ page = 1, limit = 10, category } = {}) {
   const safePage = Math.max(1, parseInt(page, 10) || 1);
   const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
   const offset = (safePage - 1) * safeLimit;
-  const where = ['p.published = 1 AND p.' + ACTIVE];
+  const where = ['p.published = 1 AND p.' + ACTIVE, 'p.is_private = 0'];
   const params = [];
   if (category !== undefined && category !== null && category !== '') {
     where.push('p.category = ?');
@@ -132,13 +140,13 @@ async function listPublished({ page = 1, limit = 10, category } = {}) {
   );
   const posts = result.length > 0 ? result[0].values.map((row) => {
     const post = rowToPost(row);
-    post.tags = row[14] ? String(row[14]).split(',').filter(Boolean) : [];
+    post.tags = row[15] ? String(row[15]).split(',').filter(Boolean) : [];
     return post;
   }) : [];
 
   const countWhere = category === undefined || category === null || category === ''
-    ? `published = 1 AND ${ACTIVE}`
-    : 'published = 1 AND deleted_at IS NULL AND category = ?';
+    ? `published = 1 AND is_private = 0 AND ${ACTIVE}`
+    : 'published = 1 AND is_private = 0 AND deleted_at IS NULL AND category = ?';
   const countParams = category === undefined || category === null || category === ''
     ? []
     : [requireCategory(category)];
@@ -156,9 +164,76 @@ async function listPublished({ page = 1, limit = 10, category } = {}) {
   };
 }
 
+const VISIBILITIES = new Set(['all', 'public', 'private', 'draft']);
+
+async function listForAdmin({ page = 1, limit = 10, category, visibility = 'all' } = {}) {
+  const safePage = Math.max(1, parseInt(page, 10) || 1);
+  const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+  const offset = (safePage - 1) * safeLimit;
+  const vis = visibility === undefined || visibility === null || visibility === '' ? 'all' : String(visibility);
+  if (!VISIBILITIES.has(vis)) {
+    const err = new Error('visibility 只能是 all、public、private 或 draft');
+    err.code = 'VALIDATION';
+    throw err;
+  }
+
+  const where = [`p.${ACTIVE}`];
+  const params = [];
+  if (category !== undefined && category !== null && category !== '') {
+    where.push('p.category = ?');
+    params.push(requireCategory(category));
+  }
+  if (vis === 'public') where.push('p.published = 1 AND p.is_private = 0');
+  else if (vis === 'private') where.push('p.published = 1 AND p.is_private = 1');
+  else if (vis === 'draft') where.push('p.published = 0');
+
+  const result = await db.exec(
+    `SELECT p.*, GROUP_CONCAT(t.name) AS tags
+     FROM posts p
+     LEFT JOIN post_tags pt ON p.id = pt.post_id
+     LEFT JOIN tags t ON pt.tag_id = t.id
+     WHERE ${where.join(' AND ')}
+     GROUP BY p.id
+     ORDER BY p.created_at DESC, p.id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, safeLimit, offset]
+  );
+  const posts = result.length > 0 ? result[0].values.map((row) => {
+    const post = rowToPost(row);
+    post.tags = row[15] ? String(row[15]).split(',').filter(Boolean) : [];
+    return post;
+  }) : [];
+
+  const countResult = await db.exec(
+    `SELECT COUNT(*) FROM posts p WHERE ${where.join(' AND ')}`,
+    params
+  );
+  const total = countResult.length > 0 ? countResult[0].values[0][0] : 0;
+  return {
+    posts,
+    pagination: {
+      page: safePage,
+      limit: safeLimit,
+      total,
+      pages: Math.ceil(total / safeLimit)
+    }
+  };
+}
+
 async function getPublishedBySlug(slug) {
   const result = await db.exec(
-    `SELECT * FROM posts WHERE slug = ? AND published = 1 AND ${ACTIVE}`,
+    `SELECT * FROM posts WHERE slug = ? AND published = 1 AND is_private = 0 AND ${ACTIVE}`,
+    [slug]
+  );
+  if (result.length === 0 || result[0].values.length === 0) return null;
+  const post = rowToPost(result[0].values[0]);
+  post.tags = await getTagsForPost(post.id);
+  return post;
+}
+
+async function getActiveBySlug(slug) {
+  const result = await db.exec(
+    `SELECT * FROM posts WHERE slug = ? AND ${ACTIVE}`,
     [slug]
   );
   if (result.length === 0 || result[0].values.length === 0) return null;
@@ -184,7 +259,7 @@ async function listAll({ includeDeleted = false } = {}) {
 
 async function listSummaries() {
   const result = await db.exec(
-    `SELECT id, title, title_en, slug, published, created_at, updated_at
+    `SELECT id, title, title_en, slug, published, category, is_private, created_at, updated_at
      FROM posts WHERE ${ACTIVE}
      ORDER BY created_at DESC, id DESC`
   );
@@ -195,8 +270,9 @@ async function listSummaries() {
     slug: row[3],
     published: row[4],
     category: row[5] !== undefined ? row[5] : 'article',
-    created_at: row[6],
-    updated_at: row[7]
+    is_private: row[6] !== undefined ? row[6] : 0,
+    created_at: row[7],
+    updated_at: row[8]
   })) : [];
 }
 
@@ -227,12 +303,13 @@ async function createPost(input = {}, { maxContentBytes } = {}) {
   }
 
   const now = new Date().toISOString();
+  const isPrivate = normalized.isPrivate === undefined ? 0 : normalized.isPrivate;
   const postId = await db.transaction(async (tx) => {
     tx.run(
-      `INSERT INTO posts (title, title_en, slug, content, excerpt, category, published, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO posts (title, title_en, slug, content, excerpt, category, published, is_private, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [normalized.title, normalized.titleEn, normalized.slug, normalized.content,
-        normalized.excerpt, normalized.category, normalized.published, now, now]
+        normalized.excerpt, normalized.category, normalized.published, isPrivate, now, now]
     );
     const id = tx.lastInsertRowid();
     await insertTags(tx, id, normalized.tags);
@@ -255,17 +332,19 @@ async function updatePost(id, input = {}, { maxContentBytes } = {}) {
     throw err;
   }
 
-  const existing = await db.exec(`SELECT id FROM posts WHERE id = ? AND ${ACTIVE}`, [postId]);
+  const existing = await db.exec(`SELECT id, is_private FROM posts WHERE id = ? AND ${ACTIVE}`, [postId]);
   if (!existing.length || !existing[0].values.length) return null;
+  const existingPrivate = existing[0].values[0][1] !== undefined ? existing[0].values[0][1] : 0;
+  const isPrivate = normalized.isPrivate === undefined ? existingPrivate : normalized.isPrivate;
 
   const now = new Date().toISOString();
   await db.transaction(async (tx) => {
     tx.run(
       `UPDATE posts
-       SET title = ?, title_en = ?, slug = ?, content = ?, excerpt = ?, category = ?, published = ?, updated_at = ?
+       SET title = ?, title_en = ?, slug = ?, content = ?, excerpt = ?, category = ?, published = ?, is_private = ?, updated_at = ?
        WHERE id = ?`,
       [normalized.title, normalized.titleEn, normalized.slug, normalized.content,
-        normalized.excerpt, normalized.category, normalized.published, now, postId]
+        normalized.excerpt, normalized.category, normalized.published, isPrivate, now, postId]
     );
     tx.run('DELETE FROM post_tags WHERE post_id = ?', [postId]);
     await insertTags(tx, postId, normalized.tags);
@@ -312,6 +391,7 @@ async function purgePost(id) {
   const existing = await db.exec(`SELECT id FROM posts WHERE id = ? AND ${DELETED}`, [postId]);
   if (!existing.length || !existing[0].values.length) return false;
   await db.transaction(async (tx) => {
+    tx.run('DELETE FROM post_shares WHERE post_id = ?', [postId]);
     tx.run('DELETE FROM post_tags WHERE post_id = ?', [postId]);
     tx.run('DELETE FROM posts WHERE id = ?', [postId]);
   });
@@ -330,6 +410,7 @@ async function purgeExpired({ retentionDays = 30 } = {}) {
   if (ids.length === 0) return 0;
   await db.transaction(async (tx) => {
     for (const id of ids) {
+      tx.run('DELETE FROM post_shares WHERE post_id = ?', [id]);
       tx.run('DELETE FROM post_tags WHERE post_id = ?', [id]);
       tx.run('DELETE FROM posts WHERE id = ?', [id]);
     }
@@ -345,18 +426,19 @@ async function purgeExpired({ retentionDays = 30 } = {}) {
  */
 function upsertBySlugTx(tx, input = {}) {
   const normalized = normalizeForWrite(input);
-  const existing = tx.exec(`SELECT id FROM posts WHERE slug = ? AND ${ACTIVE}`, [normalized.slug]);
+  const existing = tx.exec(`SELECT id, is_private FROM posts WHERE slug = ? AND ${ACTIVE}`, [normalized.slug]);
   const now = new Date().toISOString();
 
   if (existing.length > 0 && existing[0].values.length > 0) {
     const postId = existing[0].values[0][0];
+    const isPrivate = Number(existing[0].values[0][1] || 0);
     tx.run(
       'UPDATE posts SET title = ?, title_en = ?, content = ?, excerpt = ?, category = ?, updated_at = ? WHERE id = ?',
       [normalized.title, normalized.titleEn, normalized.content, normalized.excerpt, normalized.category, now, postId]
     );
     tx.run('DELETE FROM post_tags WHERE post_id = ?', [postId]);
     insertTags(tx, postId, normalized.tags);
-    return { postId, updated: true };
+    return { postId, updated: true, category: normalized.category, is_private: isPrivate };
   }
 
   tx.run(
@@ -367,7 +449,7 @@ function upsertBySlugTx(tx, input = {}) {
   );
   const postId = tx.lastInsertRowid();
   insertTags(tx, postId, normalized.tags);
-  return { postId, updated: false };
+  return { postId, updated: false, category: normalized.category, is_private: 0 };
 }
 
 async function listTags() {
@@ -375,7 +457,22 @@ async function listTags() {
     `SELECT t.id, t.name, COUNT(pt.post_id) AS post_count
      FROM tags t
      LEFT JOIN post_tags pt ON t.id = pt.tag_id
-     LEFT JOIN posts p ON pt.post_id = p.id AND p.published = 1 AND p.${ACTIVE}
+     LEFT JOIN posts p ON pt.post_id = p.id AND p.published = 1 AND p.is_private = 0 AND p.${ACTIVE}
+     WHERE p.id IS NOT NULL
+     GROUP BY t.id
+     ORDER BY post_count DESC, t.name`
+  );
+  return result.length > 0
+    ? result[0].values.map((row) => ({ id: row[0], name: row[1], post_count: row[2] }))
+    : [];
+}
+
+async function listAdminTags() {
+  const result = await db.exec(
+    `SELECT t.id, t.name, COUNT(pt.post_id) AS post_count
+     FROM tags t
+     LEFT JOIN post_tags pt ON t.id = pt.tag_id
+     LEFT JOIN posts p ON pt.post_id = p.id AND p.${ACTIVE}
      WHERE p.id IS NOT NULL
      GROUP BY t.id
      ORDER BY post_count DESC, t.name`
@@ -402,13 +499,16 @@ module.exports = {
   DELETED,
   invalidatePublicCache,
   normalizePublished,
+  normalizePrivate,
   normalizeTags,
   validatePostInput,
   rowToPost,
   insertTags,
   getTagsForPost,
   listPublished,
+  listForAdmin,
   getPublishedBySlug,
+  getActiveBySlug,
   getById,
   listAll,
   listSummaries,
@@ -421,5 +521,6 @@ module.exports = {
   purgeExpired,
   upsertBySlugTx,
   listTags,
+  listAdminTags,
   createTag
 };

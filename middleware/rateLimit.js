@@ -22,4 +22,14 @@ const apiLimiter = rateLimit({
   message: { error: 'Too many requests, please slow down.' }
 });
 
-module.exports = { loginLimiter, apiLimiter };
+// Independent limiter for the universal private password form so visitor
+// brute-force attempts never consume the admin login quota.
+const unlockLimiter = rateLimit({
+  windowMs: (config.security && config.security.rateLimit && config.security.rateLimit.unlockWindowMs) || 15 * 60 * 1000,
+  limit: (config.security && config.security.rateLimit && config.security.rateLimit.unlockMax) || 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many unlock attempts, please try again later.' }
+});
+
+module.exports = { loginLimiter, apiLimiter, unlockLimiter };
